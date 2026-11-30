@@ -49,6 +49,8 @@ import { type VideoAdapterFactory, useVideoAdapter } from "./use-video-adapter";
 export interface EditorStrings extends CoreStrings {
   /** Heading for the video source step when no document is loaded. */
   videoSourceInputTitle: string;
+  /** Video step title while a file is uploading. */
+  videoSourceUploadingTitle: string;
   /**
    * Title for the preview surface.
    *
@@ -144,6 +146,7 @@ export interface EditorStrings extends CoreStrings {
 export const DEFAULT_EDITOR_STRINGS: EditorStrings = {
   ...DEFAULT_STRINGS,
   videoSourceInputTitle: "Add a video",
+  videoSourceUploadingTitle: "Uploading video…",
   previewTitle: "Preview",
   previewLabel: "Preview",
   replaceVideoLabel: "Replace video",
@@ -283,6 +286,24 @@ export interface InterlaceEditorProps {
    * editor still validates and lists blocking issues).
    */
   showSaveButton?: boolean;
+  /**
+   * Shows the built-in Preview button. Defaults to true. Hosts that hide it
+   * open the preview with the ref handle's `openPreview()`.
+   */
+  showPreviewButton?: boolean;
+  /**
+   * Height (px) of anything the host pins above the editor in the same
+   * scrolling container (e.g. a sticky action bar). The editor's pinned
+   * elements (the `stickyHeader` and the wide layout's video column) stop
+   * below it instead of sliding under it. Defaults to 0.
+   */
+  stickyOffset?: number;
+  /**
+   * Called with true when the video step is shown (no video yet, or
+   * replacing it) and false when authoring resumes, e.g. to show a host's
+   * own "Replace video" control only when there is a video to replace.
+   */
+  onSourceStepChange?: (shown: boolean) => void;
 }
 
 /**
@@ -567,6 +588,9 @@ export const InterlaceEditor = forwardRef<
     hideEmptyInspector = false,
     headerActions,
     showSaveButton = true,
+    showPreviewButton = true,
+    stickyOffset = 0,
+    onSourceStepChange,
   }: InterlaceEditorProps,
   ref,
 ) {
@@ -1370,6 +1394,14 @@ export const InterlaceEditor = forwardRef<
   // Two columns (video + timeline | Hook details) when the editor is wide.
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [isWide, setIsWide] = useState(false);
+  const onSourceStepChangeRef = useRef(onSourceStepChange);
+  onSourceStepChangeRef.current = onSourceStepChange;
+  useEffect(() => {
+    onSourceStepChangeRef.current?.(showSourceStep);
+  }, [showSourceStep]);
+
+  /** A file is uploading on the video step (changes its title). */
+  const [uploadingVideo, setUploadingVideo] = useState(false);
   /** Pinned header's height, so the pinned video column stops below it. */
   const headerRef = useRef<HTMLElement | null>(null);
   const [headerHeight, setHeaderHeight] = useState(0);
@@ -1455,7 +1487,9 @@ export const InterlaceEditor = forwardRef<
               fontWeight: 600,
             }}
           >
-            {strings.videoSourceInputTitle}
+            {uploadingVideo
+              ? strings.videoSourceUploadingTitle
+              : strings.videoSourceInputTitle}
           </h2>
           <div
             data-testid="interlace-editor-header-actions"
@@ -1481,6 +1515,7 @@ export const InterlaceEditor = forwardRef<
           onChange={handleVideoSourceChange}
           onUpload={onUpload}
           onError={onError}
+          onUploadingChange={setUploadingVideo}
           strings={strings.videoSource}
         />
       </div>
@@ -1696,7 +1731,7 @@ export const InterlaceEditor = forwardRef<
           marginBottom: SPACE[4],
           ...(stickyHeader && {
             position: "sticky",
-            top: 0,
+            top: stickyOffset,
             zIndex: 3,
             padding: `${SPACE[2]}px 0`,
             backgroundColor: COLORS.surface,
@@ -1732,13 +1767,15 @@ export const InterlaceEditor = forwardRef<
           style={{ display: "flex", gap: SPACE[2], flexWrap: "wrap" }}
         >
           {headerActions}
-          <Button
-            variant="secondary"
-            onClick={handleOpenPreview}
-            data-testid="interlace-editor-open-preview"
-          >
-            {strings.previewLabel}
-          </Button>
+          {showPreviewButton ? (
+            <Button
+              variant="secondary"
+              onClick={handleOpenPreview}
+              data-testid="interlace-editor-open-preview"
+            >
+              {strings.previewLabel}
+            </Button>
+          ) : null}
           {showSaveButton ? (
             <Button
               variant="primary"
@@ -1824,7 +1861,9 @@ export const InterlaceEditor = forwardRef<
               gap: SPACE[4],
               position: "sticky",
               // Below a pinned header, not under it.
-              top: stickyHeader ? headerHeight + SPACE[2] : SPACE[4],
+              top:
+                stickyOffset +
+                (stickyHeader ? headerHeight + SPACE[2] : SPACE[4]),
               minWidth: 0,
             }}
           >

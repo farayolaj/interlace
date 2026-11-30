@@ -49,14 +49,15 @@ Files can be chosen with the button or dragged onto the upload area (non-video f
 
 The defaults are exported (`DEFAULT_EDITOR_STRINGS`, `DEFAULT_VIDEO_SOURCE_INPUT_STRINGS`, `DEFAULT_KEYFRAME_TIMELINE_STRINGS`, …) as the full list of keys to translate. Recent additions:
 
-| Key                  | Default                                                                         |
-| -------------------- | ------------------------------------------------------------------------------- |
-| `cancelUploadLabel`  | Cancel upload                                                                   |
-| `dropHint`           | or drag and drop a video file here                                              |
-| `dropActiveLabel`    | Drop the video to upload it                                                     |
-| `notAVideoLabel`     | That file isn't a video. Drop or choose a video file.                           |
-| `addAtPlayheadLabel` | Adds at the playhead ({time}) — `{time}` is replaced with the playhead position |
-| `zoomCaption`        | Zoom                                                                            |
+| Key                         | Default                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| `cancelUploadLabel`         | Cancel upload                                                                   |
+| `dropHint`                  | or drag and drop a video file here                                              |
+| `dropActiveLabel`           | Drop the video to upload it                                                     |
+| `notAVideoLabel`            | That file isn't a video. Drop or choose a video file.                           |
+| `addAtPlayheadLabel`        | Adds at the playhead ({time}) — `{time}` is replaced with the playhead position |
+| `zoomCaption`               | Zoom                                                                            |
+| `videoSourceUploadingTitle` | Uploading video… (the video step's title during an upload)                      |
 
 `zoomInLabel` / `zoomOutLabel` now default to "Zoom timeline in" / "Zoom timeline out", and `noItemSelectedLabel` to "Select a hook on the timeline to edit it."
 
@@ -142,6 +143,9 @@ As with `attachMedia`, a new function on each render does not re-create the adap
 | `showReplaceVideoButton` | `true`  | Shows "Replace video" under the video. Hide it to offer the action elsewhere (below).                                                                                             |
 | `hideEmptyInspector`     | `false` | In the wide layout, hides the side panel while no hook is selected, so the video and timeline use the full width.                                                                 |
 | `showSaveButton`         | `true`  | Shows the built-in Save button. Hide it to save from your own button with the ref handle's `save()`.                                                                              |
+| `showPreviewButton`      | `true`  | Shows the built-in Preview button. Hide it to open the preview from your own button with the ref handle's `openPreview()`.                                                        |
+| `stickyOffset`           | `0`     | Height (px) of anything you pin above the editor in the same scrolling container, such as a sticky action bar. The editor's pinned header and video column stop below it.         |
+| `onSourceStepChange`     | —       | `(shown) => void`: called when the video step shows (no video yet, or replacing it) and hides, e.g. to show your own Replace video control only when there is a video.            |
 | `headerActions`          | —       | Your own controls, shown before Preview and Save (and in the video step's header), e.g. a Cancel button. Give them the `interlace-btn interlace-btn--secondary` classes to match. |
 
 Pass a `ref` to trigger editor actions from your own controls (a menu, a footer):
