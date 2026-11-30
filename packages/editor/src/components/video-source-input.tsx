@@ -103,6 +103,8 @@ export interface VideoSourceInputProps {
   strings?: Partial<VideoSourceInputStrings>;
   /** Disables both the URL and file controls. */
   disabled?: boolean;
+  /** Called when an upload starts (true) and when it ends or is cancelled (false). */
+  onUploadingChange?: (uploading: boolean) => void;
 }
 
 /** Uploads a file and resolves to its URL. See `VideoSourceInputProps.onUpload`. */
@@ -138,6 +140,7 @@ export function VideoSourceInput({
   onError,
   strings: stringsOverride,
   disabled = false,
+  onUploadingChange,
 }: VideoSourceInputProps) {
   const strings = { ...DEFAULT_VIDEO_SOURCE_INPUT_STRINGS, ...stringsOverride };
   const [urlDraft, setUrlDraft] = useState(value?.src ?? "");
@@ -279,6 +282,11 @@ export function VideoSourceInput({
   }, []);
 
   const isUploading = uploadState.kind === "uploading";
+  const onUploadingChangeRef = useRef(onUploadingChange);
+  onUploadingChangeRef.current = onUploadingChange;
+  useEffect(() => {
+    onUploadingChangeRef.current?.(isUploading);
+  }, [isUploading]);
   const hasError = uploadState.kind === "error";
   const isInvalid = uploadState.kind === "invalid";
   const isDisabled = disabled || isUploading;
@@ -311,7 +319,8 @@ export function VideoSourceInput({
           </span>{" "}
           <code data-testid="video-source-input-current-src">{value.src}</code>
         </div>
-      ) : (
+      ) : isUploading ? null : (
+        // A file is chosen once uploading, so this would contradict it.
         <p data-testid="video-source-input-empty" className="interlace-hint">
           {strings.noVideoSelectedLabel}
         </p>
@@ -330,7 +339,14 @@ export function VideoSourceInput({
           alignItems: "center",
           gap: SPACE[2],
           padding: `${SPACE[5]}px ${SPACE[4]}px`,
-          border: `2px dashed ${isDragging ? COLORS.accent : COLORS.borderStrong}`,
+          // Solid while uploading: the area is busy and takes no drops.
+          border: `2px ${isUploading ? "solid" : "dashed"} ${
+            isDragging
+              ? COLORS.accent
+              : isUploading
+                ? COLORS.border
+                : COLORS.borderStrong
+          }`,
           borderRadius: RADIUS.md,
           backgroundColor: isDragging
             ? COLORS.accentLighter
@@ -339,7 +355,9 @@ export function VideoSourceInput({
           transition: "background-color 120ms, border-color 120ms",
         }}
       >
-        <SectionHeading>{strings.uploadLabel}</SectionHeading>
+        {isUploading ? null : (
+          <SectionHeading>{strings.uploadLabel}</SectionHeading>
+        )}
         <input
           ref={fileInputRef}
           type="file"
@@ -349,16 +367,16 @@ export function VideoSourceInput({
           data-testid="video-source-input-file"
           style={{ display: "none" }}
         />
-        <Button
-          variant="primary"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={isDisabled}
-          data-testid="video-source-input-file-button"
-        >
-          {isUploading
-            ? `${strings.uploadingLabel} (${uploadState.fileName})`
-            : strings.uploadButtonLabel}
-        </Button>
+        {isUploading ? null : (
+          <Button
+            variant="primary"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={isDisabled}
+            data-testid="video-source-input-file-button"
+          >
+            {strings.uploadButtonLabel}
+          </Button>
+        )}
         {!isUploading ? (
           <span
             className="interlace-hint"
@@ -369,12 +387,14 @@ export function VideoSourceInput({
           </span>
         ) : null}
         {isUploading ? (
+          // The heading above already says it's uploading: just the file.
           <span
             data-testid="video-source-input-uploading"
-            className="interlace-hint"
-            aria-live="polite"
+            role="status"
+            aria-label={`${strings.uploadingLabel} ${uploadState.fileName}`}
+            style={{ fontWeight: 600, overflowWrap: "anywhere" }}
           >
-            {strings.uploadingLabel}
+            {uploadState.fileName}
           </span>
         ) : null}
         {isUploading ? (

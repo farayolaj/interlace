@@ -335,7 +335,7 @@ describe("VideoSourceInput", () => {
     });
   });
 
-  it("disables both controls while uploading and re-enables after success", async () => {
+  it("hides the file button while uploading and brings it back after success", async () => {
     let resolveUpload: ((url: string) => void) | undefined;
     const onUpload = vi.fn(
       () =>
@@ -349,25 +349,55 @@ describe("VideoSourceInput", () => {
     const fileInput = screen.getByTestId(
       "video-source-input-file",
     ) as HTMLInputElement;
-    const fileButton = screen.getByTestId(
-      "video-source-input-file-button",
-    ) as HTMLButtonElement;
     const apply = screen.getByTestId(
       "video-source-input-apply",
     ) as HTMLButtonElement;
 
     dispatchFileChange(fileInput, makeFile("lecture.mp4"));
 
-    expect(fileButton.disabled).toBe(true);
+    expect(screen.queryByTestId("video-source-input-file-button")).toBeNull();
     expect(fileInput.disabled).toBe(true);
     expect(apply.disabled).toBe(true);
 
     resolveUpload?.("https://cdn.example.com/lecture.mp4");
 
     await waitFor(() => {
-      expect(fileButton.disabled).toBe(false);
+      expect(
+        screen.getByTestId("video-source-input-file-button"),
+      ).not.toBeDisabled();
     });
     expect(fileInput.disabled).toBe(false);
+  });
+
+  it("shows one clear state while uploading", () => {
+    const onUploadingChange = vi.fn();
+    const { container } = render(
+      <VideoSourceInput
+        onChange={vi.fn()}
+        onUpload={() => new Promise<string>(() => {})}
+        onUploadingChange={onUploadingChange}
+      />,
+    );
+    expect(screen.getByTestId("video-source-input-empty")).toBeInTheDocument();
+    const fileInput = container.querySelector(
+      '[data-testid="video-source-input-file"]',
+    ) as HTMLInputElement;
+    dispatchFileChange(fileInput, makeFile("lecture.mp4"));
+
+    // No "No video selected yet", no "Uploading…" button or hint: the file
+    // name (announced as uploading) and Cancel upload.
+    expect(screen.queryByTestId("video-source-input-empty")).toBeNull();
+    expect(screen.queryByTestId("video-source-input-drop-hint")).toBeNull();
+    expect(screen.queryByText(/Uploading…/)).toBeNull();
+    const status = screen.getByTestId("video-source-input-uploading");
+    expect(status.textContent).toBe("lecture.mp4");
+    expect(status).toHaveAttribute("aria-label", "Uploading… lecture.mp4");
+    expect(screen.getByTestId("video-source-input-cancel")).toBeInTheDocument();
+    // A solid border: the area is busy and takes no drops.
+    expect(
+      screen.getByTestId("video-source-input-dropzone").style.border,
+    ).toContain("solid");
+    expect(onUploadingChange).toHaveBeenLastCalledWith(true);
   });
 
   it("disables both controls when the disabled prop is true", () => {

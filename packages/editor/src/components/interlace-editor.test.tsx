@@ -2057,6 +2057,21 @@ describe("InterlaceEditor layout options and handle", () => {
     expect(screen.getByTestId("preview-modal")).toBeInTheDocument();
   });
 
+  it("getCurrentTime() reports the authoring video's playhead", () => {
+    const ref = createRef<InterlaceEditorHandle>();
+    const { container } = render(
+      <InterlaceEditor {...baseProps()} ref={ref} document={makeDocument()} />,
+    );
+    const video = container.querySelector("video")!;
+    video.currentTime = 12.5;
+    expect(ref.current!.getCurrentTime()).toBe(12.5);
+
+    act(() => {
+      ref.current!.replaceVideo();
+    });
+    expect(ref.current!.getCurrentTime()).toBeNull();
+  });
+
   it("shows host header actions before Preview and Save", () => {
     render(
       <InterlaceEditor
@@ -2137,6 +2152,93 @@ describe("InterlaceEditor layout options and handle", () => {
       expect(ref.current!.save()).toBe(true);
     });
     expect(props.onSave).toHaveBeenCalledTimes(1);
+  });
+
+  it("titles the video step 'Uploading video…' during an upload", () => {
+    render(
+      <InterlaceEditor
+        {...baseProps()}
+        onUpload={() => new Promise<string>(() => {})}
+      />,
+    );
+    expect(screen.getByText("Add a video")).toBeInTheDocument();
+    const input = screen.getByTestId(
+      "video-source-input-file",
+    ) as HTMLInputElement;
+    Object.defineProperty(input, "files", {
+      value: [new File(["x"], "lecture.mp4", { type: "video/mp4" })],
+      configurable: true,
+    });
+    fireEvent.change(input);
+    expect(screen.getByText("Uploading video…")).toBeInTheDocument();
+    expect(screen.queryByText("Add a video")).toBeNull();
+  });
+
+  it("can hide its Preview button and still open the preview through the handle", () => {
+    const ref = createRef<InterlaceEditorHandle>();
+    render(
+      <InterlaceEditor
+        {...baseProps()}
+        ref={ref}
+        document={makeDocument()}
+        showPreviewButton={false}
+      />,
+    );
+    expect(screen.queryByTestId("interlace-editor-open-preview")).toBeNull();
+    act(() => {
+      expect(ref.current!.openPreview()).toBe(true);
+    });
+    expect(screen.getByTestId("preview-modal")).toBeInTheDocument();
+  });
+
+  it("reports when the video step shows and hides", () => {
+    const ref = createRef<InterlaceEditorHandle>();
+    const onSourceStepChange = vi.fn();
+    render(
+      <InterlaceEditor
+        {...baseProps()}
+        ref={ref}
+        document={makeDocument()}
+        onSourceStepChange={onSourceStepChange}
+      />,
+    );
+    expect(onSourceStepChange).toHaveBeenLastCalledWith(false);
+    act(() => {
+      ref.current!.replaceVideo();
+    });
+    expect(onSourceStepChange).toHaveBeenLastCalledWith(true);
+  });
+
+  it("offsets its pinned header and video column below a host's pinned bar", () => {
+    const offsetHeight = vi
+      .spyOn(HTMLElement.prototype, "offsetHeight", "get")
+      .mockReturnValue(52);
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: (entries: unknown[]) => void) {}
+        observe(target: Element) {
+          this.callback([{ target, contentRect: { width: 1400 } }]);
+        }
+        disconnect() {}
+      },
+    );
+    render(
+      <InterlaceEditor
+        {...baseProps()}
+        document={makeDocument()}
+        stickyHeader
+        stickyOffset={70}
+      />,
+    );
+    expect(screen.getByTestId("interlace-editor-header").style.top).toBe(
+      "70px",
+    );
+    const column = screen.getByTestId("interlace-editor-layout-wide")
+      .firstElementChild as HTMLElement;
+    expect(column.style.top).toBe("130px"); // 70 + 52 header + 8 gap
+    offsetHeight.mockRestore();
+    vi.unstubAllGlobals();
   });
 
   it("can pin the header", () => {
