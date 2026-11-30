@@ -319,6 +319,11 @@ export interface InterlaceEditorHandle {
   openPreview(): boolean;
   /** Same as the "Replace video" button: reopens the source step. */
   replaceVideo(): boolean;
+  /**
+   * The authoring video's playhead in seconds (e.g. for a host's "use this
+   * frame as the thumbnail"), or `null` on the video step.
+   */
+  getCurrentTime(): number | null;
 }
 
 const DEFAULT_PLACEMENT: Placement = { x: 50, y: 50, width: 20, height: 20 };
@@ -1464,6 +1469,8 @@ export const InterlaceEditor = forwardRef<
       save: whenAuthoring(handleSave),
       openPreview: whenAuthoring(handleOpenPreview),
       replaceVideo: whenAuthoring(handleReplaceVideo),
+      getCurrentTime: () =>
+        showSourceStep ? null : (videoRef.current?.currentTime ?? null),
     };
   }, [showSourceStep, handleSave, handleOpenPreview, handleReplaceVideo]);
 

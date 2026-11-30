@@ -2057,6 +2057,21 @@ describe("InterlaceEditor layout options and handle", () => {
     expect(screen.getByTestId("preview-modal")).toBeInTheDocument();
   });
 
+  it("getCurrentTime() reports the authoring video's playhead", () => {
+    const ref = createRef<InterlaceEditorHandle>();
+    const { container } = render(
+      <InterlaceEditor {...baseProps()} ref={ref} document={makeDocument()} />,
+    );
+    const video = container.querySelector("video")!;
+    video.currentTime = 12.5;
+    expect(ref.current!.getCurrentTime()).toBe(12.5);
+
+    act(() => {
+      ref.current!.replaceVideo();
+    });
+    expect(ref.current!.getCurrentTime()).toBeNull();
+  });
+
   it("shows host header actions before Preview and Save", () => {
     render(
       <InterlaceEditor

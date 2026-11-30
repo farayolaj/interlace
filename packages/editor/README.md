@@ -161,6 +161,8 @@ const editor = useRef<InterlaceEditorHandle>(null);
 
 `save()`, `openPreview()` and `replaceVideo()` behave like the built-in buttons. They return `false` and do nothing while the video source step is shown.
 
+`getCurrentTime()` returns the authoring video's playhead in seconds (for example, to use the current frame as a thumbnail), or `null` on the video source step.
+
 ## Saving
 
 Save is blocked while any hook needs attention: no title, no content type yet, or problems reported by the content type's `validate()`. The editor lists them with links to each hook. Hooks without a content type are kept as drafts on the timeline until you finish or delete them.
