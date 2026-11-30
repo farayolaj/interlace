@@ -1,5 +1,12 @@
 # @interlace/storybook
 
+## 0.0.13
+
+### Patch Changes
+
+- Updated dependencies [47236e9]
+  - @interlacejs/editor@1.7.0
+
 ## 0.0.12
 
 ### Patch Changes
