@@ -1,5 +1,18 @@
 # @interlace/editor
 
+## 1.8.0
+
+### Minor Changes
+
+- 76841ce: - Editor: while the video plays, the timeline scrolls to keep the playhead in view.
+  - Quiz: a new image picker. Drag an image in or browse (the main way), or use a URL instead. Uploads are stored in the quiz as data URLs, so no image hosting is needed; large images are scaled to fit 1280px and re-encoded. An added image shows as a thumbnail beside its alt text, with Replace and Remove.
+
+### Patch Changes
+
+- Updated dependencies [76841ce]
+  - @interlacejs/quiz@0.3.0
+  - @interlacejs/player@0.3.1
+
 ## 1.7.0
 
 ### Minor Changes
