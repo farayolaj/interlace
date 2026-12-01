@@ -43,10 +43,8 @@ function createPreview(
   img.className = className;
   img.src = media.src;
   img.style.maxWidth = "100%";
-  img.style.maxHeight = "160px";
-  img.style.height = "auto";
-  img.style.borderRadius = `${RADIUS.sm}`;
-  img.style.marginTop = `${SPACE[1]}px`;
+  img.style.maxHeight = "100%";
+  img.style.objectFit = "contain";
   if (media.alt) img.alt = media.alt;
   return img;
 }
@@ -244,11 +242,28 @@ function isDataUrl(src: string): boolean {
   return src.startsWith("data:");
 }
 
+/** A quiet text-style button for secondary actions ("Use a URL instead"). */
+function createLinkButton(text: string, className: string): HTMLButtonElement {
+  const button = createButton(text, "ghost", className);
+  button.style.padding = `0 ${SPACE[1]}px`;
+  button.style.minHeight = "0";
+  button.style.height = "auto";
+  button.style.color = COLORS.accent;
+  button.style.fontSize = `${TYPE.sm}px`;
+  return button;
+}
+
 /**
- * Image fields tucked behind a ghost "Add image" button: upload an image
- * (stored in the quiz as a data URL), or paste a URL, plus alt text. The
- * panel opens on demand (or automatically when media exists, via `sync`)
- * and "Remove image" clears the fields and collapses it again.
+ * An image picker tucked behind a ghost "Add image" button.
+ *
+ * - No image yet: a drop zone (drag an image in, or browse), or, after
+ *   "Use an image URL instead", a URL field. Uploads are stored in the quiz
+ *   as data URLs (large ones are made smaller first).
+ * - With an image: a thumbnail beside its alt text, with Replace and Remove.
+ *   A URL image keeps its URL field, so it can be edited in place.
+ *
+ * The panel opens on demand (or automatically when media exists, via
+ * `sync`); Remove clears the image and collapses it again.
  */
 function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   const { classPrefix, idPrefix } = options;
@@ -266,17 +281,7 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   panel.className = `${classPrefix}-panel`;
   panel.style.flexDirection = "column";
   panel.style.gap = `${SPACE[2]}px`;
-  panel.style.padding = `${SPACE[3]}px`;
-  panel.style.backgroundColor = COLORS.surfaceRaised;
-  panel.style.border = `1px solid ${COLORS.border}`;
-  panel.style.borderRadius = `${RADIUS.md}`;
 
-  const uploadButton = createButton(
-    "Upload image",
-    "secondary",
-    `${classPrefix}-upload`,
-  );
-  uploadButton.style.alignSelf = "flex-start";
   const fileInput = document.createElement("input");
   fileInput.type = "file";
   fileInput.accept = "image/*";
@@ -284,48 +289,135 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   fileInput.tabIndex = -1;
   fileInput.setAttribute("aria-hidden", "true");
   setShown(fileInput, false);
-  const uploadHint = document.createElement("p");
-  uploadHint.className = "interlace-hint";
-  uploadHint.textContent = `JPG, PNG, GIF, WebP or SVG, up to ${MAX_IMAGE_UPLOAD_MB} MB. Large images are made smaller.`;
-  const uploadError = createErrorText(
-    `${idPrefix}-upload-error`,
-    `${classPrefix}-upload-error`,
-  );
-  uploadError.setAttribute("role", "alert");
-  const uploadGroup = document.createElement("div");
-  uploadGroup.style.display = "flex";
-  uploadGroup.style.flexDirection = "column";
-  uploadGroup.style.gap = `${SPACE[1]}px`;
-  uploadGroup.append(uploadButton, fileInput, uploadHint, uploadError);
 
+  // ── Drop zone (no image yet) ──
+  const dropzone = document.createElement("div");
+  dropzone.className = `${classPrefix}-dropzone`;
+  dropzone.style.flexDirection = "column";
+  dropzone.style.alignItems = "center";
+  dropzone.style.gap = `${SPACE[1]}px`;
+  dropzone.style.padding = `${SPACE[4]}px ${SPACE[3]}px`;
+  dropzone.style.border = `1px dashed ${COLORS.borderStrong}`;
+  dropzone.style.borderRadius = `${RADIUS.md}`;
+  dropzone.style.backgroundColor = COLORS.surfaceRaised;
+  dropzone.style.textAlign = "center";
+  dropzone.style.cursor = "pointer";
+  dropzone.style.transition = "border-color 120ms, background-color 120ms";
+  const dropText = document.createElement("p");
+  dropText.style.margin = "0";
+  dropText.style.fontSize = `${TYPE.sm}px`;
+  dropText.style.color = COLORS.text;
+  const uploadButton = createLinkButton("browse", `${classPrefix}-upload`);
+  uploadButton.style.textDecoration = "underline";
+  uploadButton.style.fontWeight = "600";
+  dropText.append("Drag an image here, or ", uploadButton);
+  const dropHint = document.createElement("p");
+  dropHint.className = "interlace-hint";
+  dropHint.style.margin = "0";
+  dropHint.textContent = `JPG, PNG, GIF, WebP or SVG, up to ${MAX_IMAGE_UPLOAD_MB} MB`;
+  const busyText = document.createElement("p");
+  busyText.className = "interlace-hint";
+  busyText.style.margin = "0";
+  busyText.textContent = "Adding image…";
+  busyText.setAttribute("role", "status");
+  setShown(busyText, false);
+  dropzone.append(dropText, dropHint, busyText);
+
+  // ── Card: thumbnail beside the URL (URL images), alt text and actions.
+  // Shown for an image, or to type a URL (the thumbnail fills in as it
+  // loads). The URL field never moves, so typing keeps focus. ──
   const srcInput = createInput(
     `${classPrefix}-src`,
     `${idPrefix}-src`,
     "https://example.com/image.png",
   );
+  const urlField = createField("Image URL", srcInput);
+  const card = document.createElement("div");
+  card.className = `${classPrefix}-card`;
+  card.style.gap = `${SPACE[3]}px`;
+  card.style.alignItems = "flex-start";
+  card.style.padding = `${SPACE[2]}px`;
+  card.style.border = `1px solid ${COLORS.border}`;
+  card.style.borderRadius = `${RADIUS.md}`;
+  card.style.backgroundColor = COLORS.surfaceRaised;
+  const previewSlot = document.createElement("div");
+  previewSlot.className = options.previewSlotClass;
+  previewSlot.style.flex = "0 0 auto";
+  previewSlot.style.width = "112px";
+  previewSlot.style.height = "84px";
+  previewSlot.style.display = "flex";
+  previewSlot.style.alignItems = "center";
+  previewSlot.style.justifyContent = "center";
+  previewSlot.style.overflow = "hidden";
+  previewSlot.style.borderRadius = `${RADIUS.sm}`;
+  previewSlot.style.backgroundColor = COLORS.surface;
+  previewSlot.style.border = `1px solid ${COLORS.border}`;
+  previewSlot.style.color = COLORS.textMuted;
+  previewSlot.style.fontSize = `${TYPE.sm}px`;
+  previewSlot.style.textAlign = "center";
   const altInput = createInput(
     `${classPrefix}-alt`,
     `${idPrefix}-alt`,
     "Describe the image for screen readers",
   );
-  const previewSlot = document.createElement("div");
-  previewSlot.className = options.previewSlotClass;
+  const replaceButton = createLinkButton("Replace", `${classPrefix}-replace`);
+  const removeButton = createLinkButton("Remove", `${classPrefix}-remove`);
+  removeButton.style.color = COLORS.errorText;
+  const actions = document.createElement("div");
+  actions.style.display = "flex";
+  actions.style.gap = `${SPACE[2]}px`;
+  actions.append(replaceButton, removeButton);
+  const details = document.createElement("div");
+  details.style.flex = "1 1 auto";
+  details.style.minWidth = "0";
+  details.style.display = "flex";
+  details.style.flexDirection = "column";
+  details.style.gap = `${SPACE[1]}px`;
+  const altField = createField("Alt text", altInput);
+  details.append(urlField, altField, actions);
+  card.append(previewSlot, details);
 
-  const removeButton = createButton(
-    "Remove image",
-    "ghost",
-    `${classPrefix}-remove`,
+  const uploadError = createErrorText(
+    `${idPrefix}-upload-error`,
+    `${classPrefix}-upload-error`,
   );
-  removeButton.style.alignSelf = "flex-start";
+  uploadError.setAttribute("role", "alert");
 
-  panel.append(
-    uploadGroup,
-    createField("Or use an image URL", srcInput),
-    createField("Image description (alt text)", altInput),
-    previewSlot,
-    removeButton,
-  );
+  // ── Links under the empty state ──
+  const modeButton = createLinkButton("", `${classPrefix}-mode`);
+  const cancelButton = createLinkButton("Cancel", `${classPrefix}-cancel`);
+  cancelButton.style.color = COLORS.textMuted;
+  const links = document.createElement("div");
+  links.style.justifyContent = "space-between";
+  links.append(modeButton, cancelButton);
+
+  panel.append(fileInput, dropzone, card, uploadError, links);
   root.append(addButton, panel);
+
+  // The image's src: the URL typed, or an uploaded image's data URL (which
+  // the URL field doesn't show).
+  let src = "";
+  let urlMode = false;
+
+  /** Shows the parts that fit the current image and mode. */
+  const render = (): void => {
+    const hasImage = src.length > 0;
+    const img = previewSlot.querySelector("img");
+    if (!img) previewSlot.textContent = "Preview";
+    else
+      img.onerror = () => {
+        previewSlot.textContent = "Can't load this image";
+      };
+    setShown(dropzone, !hasImage && !urlMode, "flex");
+    setShown(card, hasImage || urlMode, "flex");
+    setShown(urlField, urlMode || (hasImage && !isDataUrl(src)), "flex");
+    setShown(altField, hasImage, "flex");
+    setShown(actions, hasImage, "flex");
+    setShown(links, !hasImage, "flex");
+    modeButton.textContent = urlMode
+      ? "Upload an image instead"
+      : "Use an image URL instead";
+  };
 
   const setExpanded = (expanded: boolean): void => {
     setShown(panel, expanded, "flex");
@@ -333,45 +425,97 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
     addButton.setAttribute("aria-expanded", String(expanded));
   };
   setExpanded(false);
+  render();
 
-  // The image's src: the URL typed, or an uploaded image's data URL (which
-  // the URL field doesn't show).
-  let src = "";
   const setUploadError = (message: string | null): void => {
     uploadError.textContent = message ?? "";
     setShown(uploadError, message !== null);
   };
 
-  const handleEdit = (): void => {
+  const emit = (): void => {
     const media = buildMediaRef(src, altInput.value);
     syncPreview(previewSlot, media, options.previewClass);
+    render();
     options.onEdit(media);
   };
+
   srcInput.addEventListener("input", () => {
     src = srcInput.value;
     setUploadError(null);
-    handleEdit();
+    emit();
   });
-  altInput.addEventListener("input", handleEdit);
+  altInput.addEventListener("input", emit);
 
-  uploadButton.addEventListener("click", () => fileInput.click());
-  fileInput.addEventListener("change", async () => {
-    const file = fileInput.files?.[0];
-    fileInput.value = "";
+  const useFile = async (file: File | undefined): Promise<void> => {
     if (!file) return;
     setUploadError(null);
-    uploadButton.disabled = true;
+    setShown(busyText, true);
     try {
       src = await imageFileToDataUrl(file);
+      urlMode = false;
       srcInput.value = "";
-      handleEdit();
+      emit();
     } catch (error) {
       setUploadError(
         error instanceof Error ? error.message : "Couldn't use that image.",
       );
     } finally {
-      uploadButton.disabled = false;
+      setShown(busyText, false);
     }
+  };
+
+  fileInput.addEventListener("change", () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    void useFile(file);
+  });
+  dropzone.addEventListener("click", () => fileInput.click());
+  uploadButton.addEventListener("click", (event) => {
+    event.stopPropagation();
+    fileInput.click();
+  });
+  replaceButton.addEventListener("click", () => fileInput.click());
+
+  const setDragOver = (over: boolean): void => {
+    dropzone.style.borderColor = over ? COLORS.accent : COLORS.borderStrong;
+    dropzone.style.backgroundColor = over
+      ? COLORS.accentLighter
+      : COLORS.surfaceRaised;
+  };
+  dropzone.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    setDragOver(true);
+  });
+  dropzone.addEventListener("dragleave", () => setDragOver(false));
+  dropzone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    setDragOver(false);
+    void useFile(event.dataTransfer?.files?.[0]);
+  });
+
+  modeButton.addEventListener("click", () => {
+    urlMode = !urlMode;
+    setUploadError(null);
+    render();
+    if (urlMode) srcInput.focus();
+    else uploadButton.focus();
+  });
+
+  const clear = (): void => {
+    src = "";
+    urlMode = false;
+    srcInput.value = "";
+    altInput.value = "";
+    setUploadError(null);
+    syncPreview(previewSlot, undefined, options.previewClass);
+    render();
+    setExpanded(false);
+    addButton.focus();
+  };
+  cancelButton.addEventListener("click", clear);
+  removeButton.addEventListener("click", () => {
+    clear();
+    options.onRemove();
   });
 
   addButton.addEventListener("click", () => {
@@ -379,22 +523,15 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
     options.onExpand();
     uploadButton.focus();
   });
-  removeButton.addEventListener("click", () => {
-    src = "";
-    srcInput.value = "";
-    altInput.value = "";
-    setUploadError(null);
-    syncPreview(previewSlot, undefined, options.previewClass);
-    setExpanded(false);
-    options.onRemove();
-    addButton.focus();
-  });
 
   const sync = (media: QuizMediaRef | undefined, expanded: boolean): void => {
     src = media?.src ?? "";
     setValue(srcInput, isDataUrl(src) ? "" : src);
     setValue(altInput, media?.alt ?? "");
     syncPreview(previewSlot, media, options.previewClass);
+    // A URL image stays in URL mode, so clearing its URL keeps the field.
+    urlMode = src.length > 0 && !isDataUrl(src);
+    render();
     setExpanded(expanded);
   };
 

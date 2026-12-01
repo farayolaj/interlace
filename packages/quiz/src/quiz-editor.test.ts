@@ -409,15 +409,29 @@ describe("QuizEditorType", () => {
     expect(panel.style.display).not.toBe("none");
     expect(add.style.display).toBe("none");
     expect(add.getAttribute("aria-expanded")).toBe("true");
-    const src = query<HTMLInputElement>(container, ".quiz-question-media-src");
-    // Uploading is the main way; a URL is the alternative.
+    // Uploading is the main way: a drop zone, with browse focused.
+    const dropzone = query<HTMLElement>(
+      container,
+      ".quiz-question-media-dropzone",
+    );
+    expect(dropzone.style.display).not.toBe("none");
+    expect(dropzone.textContent).toContain("Drag an image here, or browse");
     expect(document.activeElement).toBe(
       query(container, ".quiz-question-media-upload"),
     );
-    expect(getByLabelText(panel, "Or use an image URL")).toBe(src);
-    expect(getByLabelText(panel, "Image description (alt text)")).toBe(
-      query(container, ".quiz-question-media-alt"),
-    );
+    // A URL is the alternative.
+    const urlField = query<HTMLElement>(container, ".quiz-question-media-src")
+      .parentElement!;
+    expect(urlField.style.display).toBe("none");
+    const mode = query<HTMLButtonElement>(container, ".quiz-question-media-mode");
+    expect(mode.textContent).toBe("Use an image URL instead");
+    mode.click();
+    const src = query<HTMLInputElement>(container, ".quiz-question-media-src");
+    expect(urlField.style.display).not.toBe("none");
+    expect(dropzone.style.display).toBe("none");
+    expect(document.activeElement).toBe(src);
+    expect(getByLabelText(panel, "Image URL")).toBe(src);
+    expect(mode.textContent).toBe("Upload an image instead");
     // Expanding alone does not change data.
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -448,6 +462,74 @@ describe("QuizEditorType", () => {
       src: expect.stringMatching(/^data:image\/svg\+xml/),
       alt: "Chart",
     });
+  });
+
+  it("shows an image as a thumbnail beside its alt text, with Replace and Remove", () => {
+    const { container } = mountEditor({
+      questions: [
+        {
+          ...CANONICAL.questions[0]!,
+          media: { src: "https://cdn.test/q.png", alt: "Q art" },
+        },
+      ],
+    });
+    const card = query<HTMLElement>(container, ".quiz-question-media-card");
+    expect(card.style.display).not.toBe("none");
+    expect(
+      query<HTMLElement>(container, ".quiz-question-media-dropzone").style
+        .display,
+    ).toBe("none");
+    expect(getByLabelText(card, "Alt text")).toBe(
+      query(container, ".quiz-question-media-alt"),
+    );
+    expect(card.querySelector(".quiz-question-media-replace")).not.toBeNull();
+    expect(card.querySelector(".quiz-question-media-remove")).not.toBeNull();
+    // A URL image keeps its URL editable.
+    const src = query<HTMLInputElement>(container, ".quiz-question-media-src");
+    expect(src.value).toBe("https://cdn.test/q.png");
+    expect(src.parentElement!.style.display).not.toBe("none");
+  });
+
+  it("takes an image dropped on the drop zone", async () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
+    const dropzone = query<HTMLElement>(
+      container,
+      ".quiz-question-media-dropzone",
+    );
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: {
+        files: [new File(["<svg/>"], "a.svg", { type: "image/svg+xml" })],
+      },
+    });
+    dropzone.dispatchEvent(drop);
+
+    await vi.waitFor(() =>
+      expect(lastEmitted(onChange).questions[0]?.media?.src).toMatch(
+        /^data:image\/svg\+xml/,
+      ),
+    );
+    // Uploaded: no URL field, the thumbnail card instead.
+    expect(
+      query<HTMLInputElement>(container, ".quiz-question-media-src")
+        .parentElement!.style.display,
+    ).toBe("none");
+    expect(
+      query<HTMLElement>(container, ".quiz-question-media-card").style.display,
+    ).not.toBe("none");
+  });
+
+  it("Cancel closes the empty picker without changing the quiz", () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    const add = query<HTMLButtonElement>(container, ".quiz-question-media-add");
+    add.click();
+    query<HTMLButtonElement>(container, ".quiz-question-media-cancel").click();
+    expect(
+      query<HTMLElement>(container, ".quiz-question-media-panel").style.display,
+    ).toBe("none");
+    expect(document.activeElement).toBe(add);
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("explains why a file can't be used", async () => {
