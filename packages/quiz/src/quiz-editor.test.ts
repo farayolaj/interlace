@@ -410,12 +410,62 @@ describe("QuizEditorType", () => {
     expect(add.style.display).toBe("none");
     expect(add.getAttribute("aria-expanded")).toBe("true");
     const src = query<HTMLInputElement>(container, ".quiz-question-media-src");
-    expect(document.activeElement).toBe(src);
-    expect(getByLabelText(panel, "Image URL")).toBe(src);
+    // Uploading is the main way; a URL is the alternative.
+    expect(document.activeElement).toBe(
+      query(container, ".quiz-question-media-upload"),
+    );
+    expect(getByLabelText(panel, "Or use an image URL")).toBe(src);
     expect(getByLabelText(panel, "Image description (alt text)")).toBe(
       query(container, ".quiz-question-media-alt"),
     );
     // Expanding alone does not change data.
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("an uploaded image is stored as a data URL, not shown in the URL field", async () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
+    const file = new File(["<svg/>"], "chart.svg", { type: "image/svg+xml" });
+    const input = query<HTMLInputElement>(container, ".quiz-question-media-file");
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    input.dispatchEvent(new Event("change"));
+
+    await vi.waitFor(() =>
+      expect(lastEmitted(onChange).questions[0]?.media?.src).toMatch(
+        /^data:image\/svg\+xml;base64,/,
+      ),
+    );
+    expect(
+      query<HTMLInputElement>(container, ".quiz-question-media-src").value,
+    ).toBe("");
+    expect(
+      container.querySelector(".quiz-question-media-preview"),
+    ).not.toBeNull();
+
+    // Alt text keeps the uploaded image.
+    type(query<HTMLInputElement>(container, ".quiz-question-media-alt"), "Chart");
+    expect(lastEmitted(onChange).questions[0]?.media).toEqual({
+      src: expect.stringMatching(/^data:image\/svg\+xml/),
+      alt: "Chart",
+    });
+  });
+
+  it("explains why a file can't be used", async () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
+    const input = query<HTMLInputElement>(container, ".quiz-question-media-file");
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File(["x"], "notes.txt", { type: "text/plain" })],
+    });
+    input.dispatchEvent(new Event("change"));
+
+    const error = query<HTMLElement>(
+      container,
+      ".quiz-question-media-upload-error",
+    );
+    await vi.waitFor(() => expect(error.textContent).toBe("Choose an image file."));
+    expect(error.getAttribute("role")).toBe("alert");
     expect(onChange).not.toHaveBeenCalled();
   });
 

@@ -2072,6 +2072,30 @@ describe("InterlaceEditor layout options and handle", () => {
     expect(ref.current!.getCurrentTime()).toBeNull();
   });
 
+  it("the timeline follows the playhead only while the video plays", () => {
+    const { container } = render(
+      <InterlaceEditor {...baseProps()} document={makeDocument()} />,
+    );
+    const video = container.querySelector("video")!;
+    const scroll = screen.getByTestId("keyframe-timeline-scroll");
+    const playTo = (seconds: number) => {
+      video.currentTime = seconds;
+      fireEvent.timeUpdate(video);
+    };
+
+    playTo(30);
+    expect(scroll.scrollLeft).toBe(0); // paused: the view stays put
+
+    fireEvent.play(video);
+    playTo(31);
+    expect(scroll.scrollLeft).toBeGreaterThan(0);
+
+    fireEvent.pause(video);
+    scroll.scrollLeft = 0;
+    playTo(40);
+    expect(scroll.scrollLeft).toBe(0);
+  });
+
   it("shows host header actions before Preview and Save", () => {
     render(
       <InterlaceEditor

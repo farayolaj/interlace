@@ -103,7 +103,10 @@ export interface KeyframeTimelineProps {
   videoDuration: number;
   /** Current playhead position in seconds. */
   currentTime: number;
-  /** Whether the authoring video is currently playing (drives the play/pause button). */
+  /**
+   * Whether the authoring video is currently playing. Drives the play/pause
+   * button, and the strip scrolls to keep the playhead in view while true.
+   */
   isPlaying?: boolean;
   onSeek: (time: number) => void;
   /**
@@ -525,6 +528,19 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
     const left = strip.getBoundingClientRect().left;
     el.scrollLeft += left + anchor.time * zoom - anchor.clientX;
   }, [zoom]);
+
+  // While playing, page the strip so the playhead stays in view, as video
+  // editors do: when it nears the right edge (or is out of view), it moves
+  // back near the left edge. Zooming doesn't trigger it.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (!isPlaying || !el || dragRef.current) return;
+    const x = currentTime * propsRef.current.zoom;
+    const margin = Math.min(48, el.clientWidth / 10);
+    if (x < el.scrollLeft || x > el.scrollLeft + el.clientWidth - margin) {
+      el.scrollLeft = Math.max(0, x - margin);
+    }
+  }, [currentTime, isPlaying]);
 
   const handleZoom = useCallback((direction: 1 | -1) => {
     userZoomedRef.current = true;

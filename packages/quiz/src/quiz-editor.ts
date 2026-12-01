@@ -8,6 +8,7 @@ import type {
   QuizQuestionSpec,
 } from "./schema";
 import { getQuizAuthoringIssues } from "./validate";
+import { imageFileToDataUrl, MAX_IMAGE_UPLOAD_MB } from "./image-file";
 
 interface QuizEditorController {
   syncTo(data: QuizData, onChange: (next: QuizData) => void): void;
@@ -214,6 +215,7 @@ function setFieldError(
 
 interface MediaEditor {
   root: HTMLDivElement;
+  /** The URL field (empty while the image is an upload). */
   srcInput: HTMLInputElement;
   altInput: HTMLInputElement;
   previewSlot: HTMLDivElement;
@@ -229,7 +231,7 @@ interface MediaEditorOptions {
   addLabel: string;
   previewSlotClass: string;
   previewClass: string;
-  /** The author edited the URL or alt text. */
+  /** The author uploaded an image, or edited the URL or alt text. */
   onEdit(media: QuizMediaRef | undefined): void;
   /** The author expanded the panel via "Add image". */
   onExpand(): void;
@@ -237,10 +239,16 @@ interface MediaEditorOptions {
   onRemove(): void;
 }
 
+/** Uploaded images are stored in the quiz as data URLs. */
+function isDataUrl(src: string): boolean {
+  return src.startsWith("data:");
+}
+
 /**
- * Image URL + alt fields tucked behind a ghost "Add image" button. The
+ * Image fields tucked behind a ghost "Add image" button: upload an image
+ * (stored in the quiz as a data URL), or paste a URL, plus alt text. The
  * panel opens on demand (or automatically when media exists, via `sync`)
- * and "Remove image" clears both fields and collapses it again.
+ * and "Remove image" clears the fields and collapses it again.
  */
 function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   const { classPrefix, idPrefix } = options;
@@ -263,6 +271,33 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   panel.style.border = `1px solid ${COLORS.border}`;
   panel.style.borderRadius = `${RADIUS.md}`;
 
+  const uploadButton = createButton(
+    "Upload image",
+    "secondary",
+    `${classPrefix}-upload`,
+  );
+  uploadButton.style.alignSelf = "flex-start";
+  const fileInput = document.createElement("input");
+  fileInput.type = "file";
+  fileInput.accept = "image/*";
+  fileInput.className = `${classPrefix}-file`;
+  fileInput.tabIndex = -1;
+  fileInput.setAttribute("aria-hidden", "true");
+  setShown(fileInput, false);
+  const uploadHint = document.createElement("p");
+  uploadHint.className = "interlace-hint";
+  uploadHint.textContent = `JPG, PNG, GIF, WebP or SVG, up to ${MAX_IMAGE_UPLOAD_MB} MB. Large images are made smaller.`;
+  const uploadError = createErrorText(
+    `${idPrefix}-upload-error`,
+    `${classPrefix}-upload-error`,
+  );
+  uploadError.setAttribute("role", "alert");
+  const uploadGroup = document.createElement("div");
+  uploadGroup.style.display = "flex";
+  uploadGroup.style.flexDirection = "column";
+  uploadGroup.style.gap = `${SPACE[1]}px`;
+  uploadGroup.append(uploadButton, fileInput, uploadHint, uploadError);
+
   const srcInput = createInput(
     `${classPrefix}-src`,
     `${idPrefix}-src`,
@@ -284,7 +319,8 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   removeButton.style.alignSelf = "flex-start";
 
   panel.append(
-    createField("Image URL", srcInput),
+    uploadGroup,
+    createField("Or use an image URL", srcInput),
     createField("Image description (alt text)", altInput),
     previewSlot,
     removeButton,
@@ -298,22 +334,56 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   };
   setExpanded(false);
 
+  // The image's src: the URL typed, or an uploaded image's data URL (which
+  // the URL field doesn't show).
+  let src = "";
+  const setUploadError = (message: string | null): void => {
+    uploadError.textContent = message ?? "";
+    setShown(uploadError, message !== null);
+  };
+
   const handleEdit = (): void => {
-    const media = buildMediaRef(srcInput.value, altInput.value);
+    const media = buildMediaRef(src, altInput.value);
     syncPreview(previewSlot, media, options.previewClass);
     options.onEdit(media);
   };
-  srcInput.addEventListener("input", handleEdit);
+  srcInput.addEventListener("input", () => {
+    src = srcInput.value;
+    setUploadError(null);
+    handleEdit();
+  });
   altInput.addEventListener("input", handleEdit);
+
+  uploadButton.addEventListener("click", () => fileInput.click());
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = "";
+    if (!file) return;
+    setUploadError(null);
+    uploadButton.disabled = true;
+    try {
+      src = await imageFileToDataUrl(file);
+      srcInput.value = "";
+      handleEdit();
+    } catch (error) {
+      setUploadError(
+        error instanceof Error ? error.message : "Couldn't use that image.",
+      );
+    } finally {
+      uploadButton.disabled = false;
+    }
+  });
 
   addButton.addEventListener("click", () => {
     setExpanded(true);
     options.onExpand();
-    srcInput.focus();
+    uploadButton.focus();
   });
   removeButton.addEventListener("click", () => {
+    src = "";
     srcInput.value = "";
     altInput.value = "";
+    setUploadError(null);
     syncPreview(previewSlot, undefined, options.previewClass);
     setExpanded(false);
     options.onRemove();
@@ -321,7 +391,8 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
   });
 
   const sync = (media: QuizMediaRef | undefined, expanded: boolean): void => {
-    setValue(srcInput, media?.src ?? "");
+    src = media?.src ?? "";
+    setValue(srcInput, isDataUrl(src) ? "" : src);
     setValue(altInput, media?.alt ?? "");
     syncPreview(previewSlot, media, options.previewClass);
     setExpanded(expanded);
