@@ -580,6 +580,27 @@ describe("KeyframeTimeline", () => {
     expect(tick(120).textContent).toBe("2m");
   });
 
+  it("scrolls to keep the playhead in view while playing", () => {
+    const { scroll, rerender, props } = renderTimeline({ isPlaying: true });
+    scroll.scrollLeft = 0;
+    // 50s × 8px/s = 400px: inside the 480px viewport (48px edge margin).
+    rerender(<KeyframeTimeline {...props} currentTime={50} />);
+    expect(scroll.scrollLeft).toBe(0);
+    // 58s = 464px: near the right edge, so it pages to 464 - 48.
+    rerender(<KeyframeTimeline {...props} currentTime={58} />);
+    expect(scroll.scrollLeft).toBe(416);
+    // Behind the view: back to just before the playhead.
+    rerender(<KeyframeTimeline {...props} currentTime={10} />);
+    expect(scroll.scrollLeft).toBe(32);
+  });
+
+  it("does not scroll to the playhead while paused", () => {
+    const { scroll, rerender, props } = renderTimeline({ isPlaying: false });
+    scroll.scrollLeft = 0;
+    rerender(<KeyframeTimeline {...props} currentTime={58} />);
+    expect(scroll.scrollLeft).toBe(0);
+  });
+
   it("horizontal wheel pans instead of zooming", () => {
     const { container, scroll } = renderTimeline();
     const kf = keyframeEl(container, "b1");

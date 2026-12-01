@@ -636,6 +636,8 @@ export const InterlaceEditor = forwardRef<
   const [previewOpen, setPreviewOpen] = useState(false);
   /** Authoring-video playhead position in seconds (drives the timeline). */
   const [currentTime, setCurrentTime] = useState(0);
+  /** Whether the authoring video is playing (the timeline follows it). */
+  const [isPlaying, setIsPlaying] = useState(false);
   /** Whether the authoring video is currently playing (drives the timeline's play button). */
   const nextIdRef = useRef(1);
   const registryRef = useRef(contentTypeRegistry);
@@ -1580,6 +1582,9 @@ export const InterlaceEditor = forwardRef<
               handlePreviewLoadedMetadata(e.currentTarget.duration)
             }
             onTimeUpdate={handleTimeUpdate}
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
+            onEmptied={() => setIsPlaying(false)}
             data-testid="interlace-editor-preview-video"
             style={{
               width: "100%",
@@ -1627,6 +1632,7 @@ export const InterlaceEditor = forwardRef<
         selectedId={selectedItemId ?? undefined}
         videoDuration={state.videoDuration || 0}
         currentTime={currentTime}
+        isPlaying={isPlaying}
         onSeek={handleTimelineSeek}
         onSelectEntry={handleSelectEntry}
         onUpdateEntry={handleUpdateEntry}

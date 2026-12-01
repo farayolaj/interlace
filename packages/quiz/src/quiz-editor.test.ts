@@ -409,13 +409,145 @@ describe("QuizEditorType", () => {
     expect(panel.style.display).not.toBe("none");
     expect(add.style.display).toBe("none");
     expect(add.getAttribute("aria-expanded")).toBe("true");
+    // Uploading is the main way: a drop zone, with browse focused.
+    const dropzone = query<HTMLElement>(
+      container,
+      ".quiz-question-media-dropzone",
+    );
+    expect(dropzone.style.display).not.toBe("none");
+    expect(dropzone.textContent).toContain("Drag an image here, or browse");
+    expect(document.activeElement).toBe(
+      query(container, ".quiz-question-media-upload"),
+    );
+    // A URL is the alternative.
+    const urlField = query<HTMLElement>(container, ".quiz-question-media-src")
+      .parentElement!;
+    expect(urlField.style.display).toBe("none");
+    const mode = query<HTMLButtonElement>(container, ".quiz-question-media-mode");
+    expect(mode.textContent).toBe("Use an image URL instead");
+    mode.click();
     const src = query<HTMLInputElement>(container, ".quiz-question-media-src");
+    expect(urlField.style.display).not.toBe("none");
+    expect(dropzone.style.display).toBe("none");
     expect(document.activeElement).toBe(src);
     expect(getByLabelText(panel, "Image URL")).toBe(src);
-    expect(getByLabelText(panel, "Image description (alt text)")).toBe(
+    expect(mode.textContent).toBe("Upload an image instead");
+    // Expanding alone does not change data.
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("an uploaded image is stored as a data URL, not shown in the URL field", async () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
+    const file = new File(["<svg/>"], "chart.svg", { type: "image/svg+xml" });
+    const input = query<HTMLInputElement>(container, ".quiz-question-media-file");
+    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    input.dispatchEvent(new Event("change"));
+
+    await vi.waitFor(() =>
+      expect(lastEmitted(onChange).questions[0]?.media?.src).toMatch(
+        /^data:image\/svg\+xml;base64,/,
+      ),
+    );
+    expect(
+      query<HTMLInputElement>(container, ".quiz-question-media-src").value,
+    ).toBe("");
+    expect(
+      container.querySelector(".quiz-question-media-preview"),
+    ).not.toBeNull();
+
+    // Alt text keeps the uploaded image.
+    type(query<HTMLInputElement>(container, ".quiz-question-media-alt"), "Chart");
+    expect(lastEmitted(onChange).questions[0]?.media).toEqual({
+      src: expect.stringMatching(/^data:image\/svg\+xml/),
+      alt: "Chart",
+    });
+  });
+
+  it("shows an image as a thumbnail beside its alt text, with Replace and Remove", () => {
+    const { container } = mountEditor({
+      questions: [
+        {
+          ...CANONICAL.questions[0]!,
+          media: { src: "https://cdn.test/q.png", alt: "Q art" },
+        },
+      ],
+    });
+    const card = query<HTMLElement>(container, ".quiz-question-media-card");
+    expect(card.style.display).not.toBe("none");
+    expect(
+      query<HTMLElement>(container, ".quiz-question-media-dropzone").style
+        .display,
+    ).toBe("none");
+    expect(getByLabelText(card, "Alt text")).toBe(
       query(container, ".quiz-question-media-alt"),
     );
-    // Expanding alone does not change data.
+    expect(card.querySelector(".quiz-question-media-replace")).not.toBeNull();
+    expect(card.querySelector(".quiz-question-media-remove")).not.toBeNull();
+    // A URL image keeps its URL editable.
+    const src = query<HTMLInputElement>(container, ".quiz-question-media-src");
+    expect(src.value).toBe("https://cdn.test/q.png");
+    expect(src.parentElement!.style.display).not.toBe("none");
+  });
+
+  it("takes an image dropped on the drop zone", async () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
+    const dropzone = query<HTMLElement>(
+      container,
+      ".quiz-question-media-dropzone",
+    );
+    const drop = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", {
+      value: {
+        files: [new File(["<svg/>"], "a.svg", { type: "image/svg+xml" })],
+      },
+    });
+    dropzone.dispatchEvent(drop);
+
+    await vi.waitFor(() =>
+      expect(lastEmitted(onChange).questions[0]?.media?.src).toMatch(
+        /^data:image\/svg\+xml/,
+      ),
+    );
+    // Uploaded: no URL field, the thumbnail card instead.
+    expect(
+      query<HTMLInputElement>(container, ".quiz-question-media-src")
+        .parentElement!.style.display,
+    ).toBe("none");
+    expect(
+      query<HTMLElement>(container, ".quiz-question-media-card").style.display,
+    ).not.toBe("none");
+  });
+
+  it("Cancel closes the empty picker without changing the quiz", () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    const add = query<HTMLButtonElement>(container, ".quiz-question-media-add");
+    add.click();
+    query<HTMLButtonElement>(container, ".quiz-question-media-cancel").click();
+    expect(
+      query<HTMLElement>(container, ".quiz-question-media-panel").style.display,
+    ).toBe("none");
+    expect(document.activeElement).toBe(add);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("explains why a file can't be used", async () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
+    const input = query<HTMLInputElement>(container, ".quiz-question-media-file");
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [new File(["x"], "notes.txt", { type: "text/plain" })],
+    });
+    input.dispatchEvent(new Event("change"));
+
+    const error = query<HTMLElement>(
+      container,
+      ".quiz-question-media-upload-error",
+    );
+    await vi.waitFor(() => expect(error.textContent).toBe("Choose an image file."));
+    expect(error.getAttribute("role")).toBe("alert");
     expect(onChange).not.toHaveBeenCalled();
   });
 
