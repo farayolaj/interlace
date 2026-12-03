@@ -20,6 +20,7 @@ export interface SerializedHook {
     height: number;
   };
   revealBehavior?: "immediate" | "click"; // For non-blocking
+  allowSkip?: boolean; // For blocking; absent means false
 }
 
 export interface SerializedInteractiveMediaItem {

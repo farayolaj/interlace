@@ -19,10 +19,8 @@ import { COLORS, RADIUS, SHADOWS, SPACE, TYPE } from "../tokens";
  * editor surface.
  */
 export interface KeyframeTimelineStrings extends Strings {
-  /** Label for the "add blocking hook at playhead" button. */
-  addBlockingLabel: string;
-  /** Label for the "add non-blocking hook at playhead" button. */
-  addNonBlockingLabel: string;
+  /** Label for the "add hook at playhead" button. */
+  addHookLabel: string;
   /** Label for the zoom-in button. */
   zoomInLabel: string;
   /** Label for the zoom-out button. */
@@ -50,10 +48,8 @@ export interface KeyframeTimelineStrings extends Strings {
   blockingKeyframeLabel: string;
   /** Accessible label prefix for a non-blocking range bar. */
   nonBlockingRangeLabel: string;
-  /** Tooltip for the "add blocking hook" button (where/how it is added). */
-  addBlockingHint?: string;
-  /** Tooltip for the "add non-blocking hook" button (where/how it is added). */
-  addNonBlockingHint?: string;
+  /** Tooltip for the "add hook" button (where/how it is added). */
+  addHookHint?: string;
   /** Shown (and announced) in place of an empty hook title. */
   untitledLabel?: string;
   /** Appended to a hook's accessible label when it needs attention. */
@@ -62,10 +58,9 @@ export interface KeyframeTimelineStrings extends Strings {
 
 export const DEFAULT_KEYFRAME_TIMELINE_STRINGS: KeyframeTimelineStrings = {
   ...DEFAULT_STRINGS,
-  addBlockingLabel: "Blocking hook",
-  addNonBlockingLabel: "Non-blocking hook",
-  addBlockingHint: "Add a hook that pauses the video at the playhead",
-  addNonBlockingHint: "Add a hook that floats over the video from the playhead",
+  addHookLabel: "Add hook",
+  addHookHint:
+    "Add a hook at the playhead. It pauses the video; change its type in Hook details.",
   zoomInLabel: "Zoom timeline in",
   zoomOutLabel: "Zoom timeline out",
   zoomCaption: "Zoom",
@@ -728,21 +723,11 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
           type="button"
           className="interlace-btn interlace-btn--secondary"
           onClick={() => onAddEntry("blocking")}
-          data-testid="keyframe-timeline-add-blocking"
-          title={strings.addBlockingHint}
+          data-testid="keyframe-timeline-add"
+          title={strings.addHookHint}
         >
           <span aria-hidden="true">+</span>
-          {strings.addBlockingLabel}
-        </button>
-        <button
-          type="button"
-          className="interlace-btn interlace-btn--secondary"
-          onClick={() => onAddEntry("non-blocking")}
-          data-testid="keyframe-timeline-add-non-blocking"
-          title={strings.addNonBlockingHint}
-        >
-          <span aria-hidden="true">+</span>
-          {strings.addNonBlockingLabel}
+          {strings.addHookLabel}
         </button>
         {strings.addAtPlayheadLabel ? (
           <span

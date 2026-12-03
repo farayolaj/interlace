@@ -337,33 +337,24 @@ describe("KeyframeTimeline", () => {
     expect(kf.style.left).toBe("80px");
   });
 
-  it("add buttons report the hook type to onAddEntry", () => {
+  it("one add button adds a blocking hook", () => {
     const props = renderTimeline();
     fireEvent.click(
       props.container.querySelector(
-        '[data-testid="keyframe-timeline-add-blocking"]',
+        '[data-testid="keyframe-timeline-add"]',
       ) as HTMLElement,
     );
     expect(props.onAddEntry).toHaveBeenCalledWith("blocking");
-    fireEvent.click(
-      props.container.querySelector(
-        '[data-testid="keyframe-timeline-add-non-blocking"]',
-      ) as HTMLElement,
-    );
-    expect(props.onAddEntry).toHaveBeenCalledWith("non-blocking");
   });
 
-  it("add buttons are named by their label, with the hint as a tooltip", () => {
-    const { getByRole } = renderTimeline();
-    const blocking = getByRole("button", { name: "Blocking hook" });
-    expect(blocking.getAttribute("title")).toBe(
-      "Add a hook that pauses the video at the playhead",
+  it("the add button is named by its label, with the hint as a tooltip", () => {
+    const { getByRole, queryByRole } = renderTimeline();
+    const add = getByRole("button", { name: "Add hook" });
+    expect(add.getAttribute("title")).toBe(
+      "Add a hook at the playhead. It pauses the video; change its type in Hook details.",
     );
-    expect(blocking.className).toContain("interlace-btn--secondary");
-    const nonBlocking = getByRole("button", { name: "Non-blocking hook" });
-    expect(nonBlocking.getAttribute("title")).toBe(
-      "Add a hook that floats over the video from the playhead",
-    );
+    expect(add.className).toContain("interlace-btn--secondary");
+    expect(queryByRole("button", { name: "Non-blocking hook" })).toBeNull();
   });
 
   it("zoom buttons are labelled icon buttons", () => {

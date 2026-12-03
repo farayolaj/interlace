@@ -24,6 +24,7 @@ export function serialize(
             type: "blocking" as const,
             timestamp: hook.timestamp,
             placement: hook.placement,
+            ...(hook.allowSkip ? { allowSkip: true } : {}),
           };
         } else if (isNonBlockingHook(hook)) {
           return {

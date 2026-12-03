@@ -137,6 +137,63 @@ describe("InteractiveMediaController", () => {
       return { seeks, pauses: () => pauses };
     };
 
+    describe("skippable blocking hooks (allowSkip)", () => {
+      const skippableAt = (id: string, timestamp: number) =>
+        createInstance({
+          id,
+          hook: {
+            type: "blocking",
+            timestamp,
+            allowSkip: true,
+            placement: { x: 50, y: 50, width: 20, height: 20 },
+          },
+        });
+
+      it("stays skipped when playback resumes from its frame", () => {
+        const c1 = skippableAt("c1", 10);
+        const controller = new InteractiveMediaController([c1], 60);
+        controller.tick(9.99);
+        controller.tick(10);
+        expect(c1.getState()).toBe(ContentState.OPEN);
+        c1.skip();
+        const calls = track(controller);
+
+        controller.tick(10.005);
+        controller.tick(10.2);
+
+        expect(c1.getState()).toBe(ContentState.SKIPPED);
+        expect(calls.pauses()).toBe(0);
+        expect(calls.seeks).toEqual([]);
+      });
+
+      it("does not snap back to it on a forward jump", () => {
+        const c1 = skippableAt("c1", 10);
+        const controller = new InteractiveMediaController([c1], 60);
+        controller.tick(10);
+        c1.skip();
+        controller.tick(3);
+        const calls = track(controller);
+
+        controller.tick(30);
+
+        expect(calls.seeks).toEqual([]);
+        expect(c1.getState()).toBe(ContentState.SKIPPED);
+      });
+
+      it("opens again when playback reaches it from before", () => {
+        const c1 = skippableAt("c1", 10);
+        const controller = new InteractiveMediaController([c1], 60);
+        controller.tick(10);
+        c1.skip();
+        controller.tick(5, false);
+        controller.tick(9.99);
+
+        controller.tick(10);
+
+        expect(c1.getState()).toBe(ContentState.OPEN);
+      });
+    });
+
     it("snaps back when a tick observes the seek before the seek event", () => {
       const c1 = blockingAt("c1", 10);
       const controller = new InteractiveMediaController([c1], 60);

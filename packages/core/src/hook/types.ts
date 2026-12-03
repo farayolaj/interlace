@@ -19,6 +19,11 @@ export interface BlockingHook {
   timestamp: number;
   /** Where to place the content on the video surface */
   placement: Placement;
+  /**
+   * Whether the viewer may skip the content and keep watching. Defaults to
+   * false: the video stays paused until the content is completed.
+   */
+  allowSkip?: boolean;
 }
 
 export interface NonBlockingHook {
