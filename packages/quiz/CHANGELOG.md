@@ -1,5 +1,12 @@
 # @interlace/quiz
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [03acfe9]
+  - @interlacejs/core@0.4.0
+
 ## 0.3.0
 
 ### Minor Changes
