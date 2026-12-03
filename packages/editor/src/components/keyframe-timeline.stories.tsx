@@ -120,10 +120,8 @@ export const UntitledAndNeedsAttention: Story = {
 export const StringsOverride: Story = {
   args: {
     strings: {
-      addBlockingLabel: "Pause point",
-      addNonBlockingLabel: "Overlay",
-      addBlockingHint: "Pause the video here",
-      addNonBlockingHint: "Show an overlay from here",
+      addHookLabel: "New pause point",
+      addHookHint: "Add a pause point here",
       emptyLabel: "Nothing scheduled yet.",
     },
   },

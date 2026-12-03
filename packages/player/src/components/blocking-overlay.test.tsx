@@ -257,3 +257,38 @@ describe("BlockingOverlay", () => {
     ).not.toBeInTheDocument();
   });
 });
+
+describe("BlockingOverlay skip control", () => {
+  const withHook = (allowSkip?: boolean) => {
+    const { contentType } = makeContentType();
+    const content = makeContent({ question: "Q?" }, contentType);
+    const hook = content.getHook();
+    if (allowSkip !== undefined && hook.type === "blocking") {
+      hook.allowSkip = allowSkip;
+    }
+    return { content, contentType };
+  };
+
+  it("hides Skip for blocking content by default", () => {
+    const { content, contentType } = withHook();
+    render(<BlockingOverlay content={content} contentType={contentType} />);
+    expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
+  });
+
+  it("offers Skip for blocking content that allows it", () => {
+    const onSkip = vi.fn();
+    const { content, contentType } = withHook(true);
+    render(
+      <BlockingOverlay
+        content={content}
+        contentType={contentType}
+        onSkip={onSkip}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+
+    expect(onSkip).toHaveBeenCalledOnce();
+    expect(content.getState()).toBe("skipped");
+  });
+});

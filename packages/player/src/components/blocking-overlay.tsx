@@ -1,4 +1,4 @@
-import { ContentInstance, ContentType } from "@interlacejs/core";
+import { ContentInstance, ContentType, Hook } from "@interlacejs/core";
 import React, { useEffect, useRef, useState } from "react";
 import { COLORS, FONTS, RADIUS, SPACE, TYPE } from "../tokens";
 
@@ -14,7 +14,8 @@ export interface BlockingOverlayProps {
    * Skip affordance for NON-blocking content opened in the overlay: the
    * user declines this hook for the current window visit. The parent
    * wires this to `skipContent` (controller-managed skip memory) and
-   * clears the selection; blocking content renders no Skip control.
+   * clears the selection. Blocking content shows Skip only when its hook
+   * sets `allowSkip`.
    */
   onSkip?: () => void;
   /**
@@ -38,6 +39,11 @@ export interface BlockingOverlayProps {
    * unmounts the overlay.
    */
   onContinue?: () => void;
+}
+
+/** Non-blocking content can always be skipped; blocking only with allowSkip. */
+function canSkip(hook: Hook): boolean {
+  return hook.type === "non-blocking" || hook.allowSkip === true;
 }
 
 /**
@@ -291,7 +297,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
           >
             {content.getTitle()}
           </h2>
-          {content.getHook().type === "non-blocking" && (
+          {canSkip(content.getHook()) && (
             <button
               type="button"
               onClick={() => {

@@ -676,7 +676,7 @@ describe("InterlaceEditor", () => {
     // Add a blocking hook (lands at the current playhead — 0s here).
     // It starts PENDING (no content type): the Hook section shows the
     // details with the picker, and the content editor is hidden.
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
       (await screen.findAllByText("Untitled hook")).length,
     ).toBeGreaterThan(0);
@@ -716,6 +716,48 @@ describe("InterlaceEditor", () => {
     );
   });
 
+  it("saves a blocking hook's skip setting, hidden for non-blocking hooks", async () => {
+    const onSave = vi.fn();
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makeDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={onSave}
+      />,
+    );
+    const lastHook = () =>
+      (onSave.mock.calls.at(-1)?.[0] as SerializedInteractiveMediaDocument)
+        .items[0]?.hook;
+
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    fireEvent.click(await screen.findByRole("radio", { name: "quiz-editor" }));
+    fireEvent.change(await screen.findByTestId("inspector-panel-title"), {
+      target: { value: "Check-in" },
+    });
+
+    // New hooks are blocking and not skippable.
+    const deny = screen.getByTestId("inspector-panel-skip-deny");
+    expect(deny).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("inspector-panel-skip-hint")).toHaveTextContent(
+      "Students must complete this before the video continues.",
+    );
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    expect(lastHook()).not.toHaveProperty("allowSkip");
+
+    fireEvent.click(screen.getByTestId("inspector-panel-skip-allow"));
+    expect(screen.getByTestId("inspector-panel-skip-allow")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    expect(lastHook()).toMatchObject({ type: "blocking", allowSkip: true });
+
+    // Non-blocking hooks can always be skipped, so the setting goes away.
+    fireEvent.click(screen.getByTestId("inspector-panel-type-non-blocking"));
+    expect(screen.queryByTestId("inspector-panel-skip-allow")).toBeNull();
+  });
+
   it("blocks save while a pending hook has no content type", async () => {
     const onSave = vi.fn();
     render(
@@ -727,7 +769,7 @@ describe("InterlaceEditor", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
       (await screen.findAllByText("Untitled hook")).length,
     ).toBeGreaterThan(0);
@@ -781,7 +823,7 @@ describe("InterlaceEditor", () => {
     }
     render(<Harness />);
 
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
       (await screen.findAllByText("Untitled hook")).length,
     ).toBeGreaterThan(0);
@@ -809,7 +851,7 @@ describe("InterlaceEditor", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
       (await screen.findAllByText("Untitled hook")).length,
     ).toBeGreaterThan(0);
@@ -839,7 +881,7 @@ describe("InterlaceEditor", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
       (await screen.findAllByText("Untitled hook")).length,
     ).toBeGreaterThan(0);
@@ -990,7 +1032,8 @@ describe("InterlaceEditor", () => {
     });
     fireEvent.timeUpdate(video);
 
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-non-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    fireEvent.click(screen.getByTestId("inspector-panel-type-non-blocking"));
 
     // Pending hooks are not serialized — pick the content type to
     // materialize (and name it) before saving.
@@ -1147,7 +1190,7 @@ describe("InterlaceEditor", () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
       (await screen.findAllByText("Untitled hook")).length,
     ).toBeGreaterThan(0);
@@ -2350,7 +2393,7 @@ describe("InterlaceEditor onDirtyChange", () => {
     );
     expect(lastDirty(onDirtyChange)).toBe(false);
 
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     await waitFor(() => expect(lastDirty(onDirtyChange)).toBe(true));
   });
 
@@ -2365,7 +2408,7 @@ describe("InterlaceEditor onDirtyChange", () => {
     const { rerender } = render(
       <InterlaceEditor {...props} document={makeDocument()} />,
     );
-    fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     await waitFor(() => expect(lastDirty(onDirtyChange)).toBe(true));
 
     rerender(<InterlaceEditor {...props} document={makePopulatedDocument()} />);
@@ -2383,8 +2426,9 @@ describe("InterlaceEditor onDirtyChange", () => {
         />,
       );
 
-      fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
-      fireEvent.click(screen.getByTestId("keyframe-timeline-add-non-blocking"));
+      fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+      fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+      fireEvent.click(screen.getByTestId("inspector-panel-type-non-blocking"));
 
       await waitFor(() => {
         const ids = new Set(
@@ -2448,7 +2492,7 @@ describe("InterlaceEditor onDirtyChange", () => {
         />,
       );
 
-      fireEvent.click(screen.getByTestId("keyframe-timeline-add-blocking"));
+      fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
 
       expect(screen.getByRole("radio", { name: /Quiz/ })).toBeInTheDocument();
       expect(screen.getByText("Check understanding")).toBeInTheDocument();

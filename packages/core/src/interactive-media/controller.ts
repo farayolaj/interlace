@@ -107,7 +107,7 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
 
     // Check hook triggers based on playback direction
     if (isPlayingForward) {
-      this.transition(currentTime);
+      this.transition(currentTime, previousTime);
     }
   }
 
@@ -213,8 +213,11 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
       }
 
       const contentState = item.getState();
-      if (contentState === "completed") {
-        continue; // Skip completed content
+      if (
+        contentState === ContentState.COMPLETED ||
+        contentState === ContentState.SKIPPED
+      ) {
+        continue; // Completed, or skipped by the viewer (allowSkip)
       }
 
       const timestamp = hook.timestamp;
@@ -244,7 +247,8 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
       if (
         isBlockingHook(hook) &&
         hook.timestamp === timestamp &&
-        item.getState() !== ContentState.COMPLETED
+        item.getState() !== ContentState.COMPLETED &&
+        item.getState() !== ContentState.SKIPPED
       ) {
         item.open(); // No-op if already open (dismissed without completing)
       }
@@ -259,7 +263,7 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
   /**
    * Check forward hook triggers during forward playback.
    */
-  private transition(currentTime: number): void {
+  private transition(currentTime: number, previousTime: number): void {
     for (const item of this.items) {
       const hook = item.getHook();
       const state = item.getState();
@@ -268,6 +272,16 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
         if (this.isInFrame(currentTime, hook)) {
           // PENDING, SKIPPED -> OPEN
           if (isBlockingHook(hook)) {
+            // A blocking hook the viewer skipped (allowSkip) stays skipped
+            // while playback resumes from its frame; it opens again only
+            // when playback reaches it afresh from before its frame.
+            if (
+              state === ContentState.SKIPPED &&
+              previousTime >= 0 &&
+              previousTime > hook.timestamp - 0.016
+            ) {
+              continue;
+            }
             item.open();
             this.emit("requestPause", {});
           } else {

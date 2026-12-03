@@ -64,6 +64,16 @@ export interface InspectorPanelStrings extends Strings {
   cancelChangeContentTypeLabel: string;
   /** Heading for the list of problems with this hook. */
   issuesHeading: string;
+  /** Label above a blocking hook's skip setting. */
+  allowSkipLabel: string;
+  /** Choice that lets viewers skip a blocking hook. */
+  allowSkipOnLabel: string;
+  /** Choice that makes viewers complete a blocking hook (the default). */
+  allowSkipOffLabel: string;
+  /** Help text while skipping is allowed. */
+  allowSkipOnHint: string;
+  /** Help text while skipping is not allowed. */
+  allowSkipOffHint: string;
 }
 
 export const DEFAULT_INSPECTOR_PANEL_STRINGS: InspectorPanelStrings = {
@@ -89,6 +99,11 @@ export const DEFAULT_INSPECTOR_PANEL_STRINGS: InspectorPanelStrings = {
     "Choosing a different type clears this hook's content.",
   cancelChangeContentTypeLabel: "Keep current type",
   issuesHeading: "This hook needs attention",
+  allowSkipLabel: "Skip",
+  allowSkipOnLabel: "Allow",
+  allowSkipOffLabel: "Don't allow",
+  allowSkipOnHint: "Students can skip this and carry on watching.",
+  allowSkipOffHint: "Students must complete this before the video continues.",
 };
 
 export interface InspectorPanelEntry {
@@ -97,6 +112,8 @@ export interface InspectorPanelEntry {
   hookType: "blocking" | "non-blocking";
   /** Anchor time for a blocking hook (seconds). */
   timestamp?: number;
+  /** Whether viewers may skip a blocking hook. */
+  allowSkip?: boolean;
   /** Range start for a non-blocking hook (seconds). */
   start?: number;
   /** Range end for a non-blocking hook (seconds). */
@@ -134,6 +151,11 @@ export interface InspectorPanelProps {
    * shown read-only.
    */
   onHookTypeChange?: (hookType: "blocking" | "non-blocking") => void;
+  /**
+   * Turns skipping on or off for a blocking hook. When omitted the skip
+   * setting is not shown.
+   */
+  onAllowSkipChange?: (allowSkip: boolean) => void;
   strings?: Partial<InspectorPanelStrings>;
 }
 
@@ -158,6 +180,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onPlacementChange,
   onDelete,
   onHookTypeChange,
+  onAllowSkipChange,
   strings: stringsOverride,
 }) => {
   useInterlaceStyles();
@@ -339,6 +362,52 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             : strings.nonBlockingTypeLabel}
         </span>
       </div>
+
+      {isBlocking && onAllowSkipChange ? (
+        <div className="interlace-field">
+          <span className="interlace-label" id={`${entry.id}-skip-label`}>
+            {strings.allowSkipLabel}
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby={`${entry.id}-skip-label`}
+            style={{ display: "flex", gap: SPACE[2] }}
+          >
+            {(
+              [
+                [false, strings.allowSkipOffLabel],
+                [true, strings.allowSkipOnLabel],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={String(value)}
+                type="button"
+                role="radio"
+                aria-checked={(entry.allowSkip ?? false) === value}
+                className="interlace-choice interlace-focusable"
+                data-testid={`inspector-panel-skip-${value ? "allow" : "deny"}`}
+                onClick={() => {
+                  if ((entry.allowSkip ?? false) !== value)
+                    onAllowSkipChange(value);
+                }}
+                style={{
+                  width: "auto",
+                  padding: `${SPACE[1]}px ${SPACE[3]}px`,
+                  fontSize: TYPE.sm,
+                  fontWeight: 600,
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="interlace-hint" data-testid="inspector-panel-skip-hint">
+            {entry.allowSkip
+              ? strings.allowSkipOnHint
+              : strings.allowSkipOffHint}
+          </p>
+        </div>
+      ) : null}
 
       <div
         style={{

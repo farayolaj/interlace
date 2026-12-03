@@ -5,6 +5,7 @@ import {
   ContentType,
   ContentTypeRegistry,
   DEFAULT_STRINGS,
+  BlockingHook,
   Hook,
   type InterlaceTheme,
   Placement,
@@ -1080,13 +1081,14 @@ export const InterlaceEditor = forwardRef<
     ],
   );
 
-  const handlePlacementChange = useCallback(
-    (nextPlacement: Placement) => {
+  /** Applies a change to the selected hook, pending or materialized. */
+  const updateSelectedHook = useCallback(
+    (change: (hook: Hook) => Hook) => {
       if (!selectedItemId) return;
       if (pendingHooks.some((pending) => pending.id === selectedItemId)) {
         updatePendingHook(selectedItemId, (prev) => ({
           ...prev,
-          hook: { ...prev.hook, placement: nextPlacement },
+          hook: change(prev.hook),
         }));
         return;
       }
@@ -1098,7 +1100,7 @@ export const InterlaceEditor = forwardRef<
         current.content.getContentTypeId(),
       );
       if (!contentType) return;
-      const nextHook = { ...current.hook, placement: nextPlacement };
+      const nextHook = change(current.hook);
       updateItem(selectedItemId, {
         content: rebuildContentInstance(current.content, contentType, {
           hook: nextHook,
@@ -1114,6 +1116,24 @@ export const InterlaceEditor = forwardRef<
       contentTypeRegistry,
       updateItem,
     ],
+  );
+
+  const handlePlacementChange = useCallback(
+    (nextPlacement: Placement) =>
+      updateSelectedHook((hook) => ({ ...hook, placement: nextPlacement })),
+    [updateSelectedHook],
+  );
+
+  /** Turns skipping on or off for the selected blocking hook. */
+  const handleAllowSkipChange = useCallback(
+    (allowSkip: boolean) =>
+      updateSelectedHook((hook) => {
+        if (hook.type !== "blocking") return hook;
+        const next: BlockingHook = { ...hook, allowSkip: true };
+        if (!allowSkip) delete next.allowSkip;
+        return next;
+      }),
+    [updateSelectedHook],
   );
 
   /** Content editor onChange for a materialized (typed) hook. */
@@ -1660,6 +1680,10 @@ export const InterlaceEditor = forwardRef<
               selectedHook.type === "blocking"
                 ? selectedHook.timestamp
                 : undefined,
+            allowSkip:
+              selectedHook.type === "blocking"
+                ? selectedHook.allowSkip === true
+                : undefined,
             start:
               selectedHook.type === "non-blocking"
                 ? selectedHook.start
@@ -1679,6 +1703,7 @@ export const InterlaceEditor = forwardRef<
           }
           onTimeChange={handleTimeChange}
           onHookTypeChange={handleHookTypeChange}
+          onAllowSkipChange={handleAllowSkipChange}
           onContentTypeSelect={handleContentTypeSelect}
           placement={selectedHook.placement}
           onPlacementChange={handlePlacementChange}

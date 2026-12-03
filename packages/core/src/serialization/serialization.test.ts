@@ -71,6 +71,36 @@ describe("serialization", () => {
     expect(serialized.items[0]?.hook?.type).toBe("blocking");
   });
 
+  it("round-trips allowSkip on blocking hooks, omitting it when off", () => {
+    const registry = new ContentTypeRegistry();
+    registry.register({
+      getId: () => "quiz",
+      getVersion: () => 1,
+      getMaximumScore: () => 100,
+      renderEditor: () => {},
+      renderPlayback: () => {},
+    });
+    const placement = { x: 50, y: 50, width: 20, height: 20 };
+    const items = [
+      createInstance({
+        id: "c1",
+        hook: { type: "blocking", timestamp: 10, placement, allowSkip: true },
+      }),
+      createInstance({
+        id: "c2",
+        hook: { type: "blocking", timestamp: 20, placement },
+      }),
+    ];
+
+    const serialized = serialize(items, "https://example.com/video.mp4", 60);
+    expect(serialized.items[0]?.hook.allowSkip).toBe(true);
+    expect(serialized.items[1]?.hook).not.toHaveProperty("allowSkip");
+
+    const result = deserialize(serialized, registry);
+    expect(result.items[0]?.getHook()).toMatchObject({ allowSkip: true });
+    expect(result.items[1]?.getHook()).not.toHaveProperty("allowSkip");
+  });
+
   it("preserves authored data across round-trip", () => {
     const registry = new ContentTypeRegistry();
     registry.register({

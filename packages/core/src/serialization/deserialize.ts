@@ -127,6 +127,7 @@ function deserializeHook(serialized: SerializedHook): Hook | null {
       type: "blocking",
       timestamp: serialized.timestamp,
       placement: serialized.placement,
+      ...(serialized.allowSkip === true ? { allowSkip: true } : {}),
     };
   } else if (serialized.type === "non-blocking") {
     if (serialized.start === undefined || serialized.end === undefined)
