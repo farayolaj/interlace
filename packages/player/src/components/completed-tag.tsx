@@ -1,5 +1,10 @@
-import React from "react";
-import { COLORS, RADIUS, SHADOWS, SPACE, TYPE } from "../tokens";
+import {
+  anchorBoxStyle,
+  anchorLookStyle,
+  ensureInterlaceStyles,
+} from "@interlacejs/core";
+import React, { useEffect } from "react";
+import { RADIUS, SPACE, TYPE } from "../tokens";
 
 export interface CompletedTagProps {
   id: string;
@@ -16,30 +21,31 @@ export const CompletedTag: React.FC<CompletedTagProps> = ({
   title,
   placement,
 }) => {
+  // Brings the shared title clamp when hosts compose their own player.
+  useEffect(() => ensureInterlaceStyles(), []);
   return (
     <div
       data-content-id={id}
       style={{
         position: "absolute",
-        left: `${placement.x}%`,
-        top: `${placement.y}%`,
-        width: `${placement.width}%`,
-        height: `${placement.height}%`,
+        // Same fixed size and position as the hook's anchor.
+        ...anchorBoxStyle(placement),
+        boxSizing: "border-box",
+        minHeight: 32,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        backgroundColor: COLORS.accent,
-        color: COLORS.accentContrast,
+        // Same look as an anchor, so it reads on any frame.
+        ...anchorLookStyle(),
         fontSize: TYPE.xs,
         fontWeight: 700,
         borderRadius: `${RADIUS.sm}`,
         padding: `${SPACE[1]}px ${SPACE[2]}px`,
         textAlign: "center",
         zIndex: 4,
-        boxShadow: SHADOWS.sm,
       }}
     >
-      ✓ {title}
+      <span className="interlace-anchor-text">✓ {title}</span>
     </div>
   );
 };

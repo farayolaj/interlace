@@ -1,3 +1,4 @@
+import { ANCHOR_SHADOW } from "../hook/anchor-size";
 import { CONTROL_HEIGHT, COLORS, FONTS, RADIUS, TYPE } from "./tokens";
 
 /**
@@ -105,6 +106,13 @@ export const INTERLACE_STYLESHEET = `
 :where(.interlace-choice[aria-checked="true"],.interlace-choice:has(input:checked)){border-color:${COLORS.accent};background:${COLORS.accentLighter}}
 :where(.interlace-badge){display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:${RADIUS.pill};font-family:${FONTS.body};font-size:${TYPE.xs}px;font-weight:600;white-space:nowrap}
 :where(.interlace-badge--warning){background:${COLORS.warningBg};color:${COLORS.warningText};border:1px solid ${COLORS.warningBorder}}
+:where(.interlace-anchor-text){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;text-align:center}
+:where(.interlace-anchor-tip){position:absolute;left:0;bottom:calc(100% + 6px);display:none;box-sizing:border-box;width:max-content;max-width:min(320px,80vw);padding:6px 8px;border-radius:${RADIUS.sm};background:rgba(17,17,17,.92);color:#fff;font-family:${FONTS.body};font-size:${TYPE.sm}px;font-weight:500;line-height:1.35;text-align:left;white-space:normal;pointer-events:none;z-index:5}
+:where(.interlace-anchor-tip--below){bottom:auto;top:calc(100% + 6px)}
+:where(.interlace-anchor:hover .interlace-anchor-tip,.interlace-anchor:focus-visible .interlace-anchor-tip){display:block}
+:where(.interlace-anchor:hover){filter:brightness(1.08)}
+@keyframes interlace-anchor-pulse{0%{box-shadow:${ANCHOR_SHADOW},0 0 0 0 rgba(255,255,255,.9)}70%{box-shadow:${ANCHOR_SHADOW},0 0 0 14px rgba(255,255,255,0)}100%{box-shadow:${ANCHOR_SHADOW},0 0 0 0 rgba(255,255,255,0)}}
+@media (prefers-reduced-motion:no-preference){:where(.interlace-anchor--pulse){animation:interlace-anchor-pulse 1.4s ease-out 2}}
 :where(.interlace-badge--neutral){background:${COLORS.surfaceRaised};color:${COLORS.textMuted};border:1px solid ${COLORS.border}}
 `;
 
