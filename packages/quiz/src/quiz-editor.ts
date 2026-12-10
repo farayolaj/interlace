@@ -83,6 +83,43 @@ function nextQuestionId(questions: QuizQuestionSpec[], index: number): string {
 }
 
 /** An empty question stub so the form is never without a question. */
+/**
+ * The first option is always the correct answer: authors type the answer
+ * first and students see the options shuffled. Questions saved with the
+ * answer elsewhere are reordered so it comes first. The serialized shape
+ * is unchanged (`correctOptionId` still names the answer).
+ */
+export function correctOptionFirst(
+  question: QuizQuestionSpec,
+): QuizQuestionSpec {
+  const index = question.options.findIndex(
+    (option) => option.id === question.correctOptionId,
+  );
+  const options =
+    index > 0
+      ? [
+          question.options[index]!,
+          ...question.options.slice(0, index),
+          ...question.options.slice(index + 1),
+        ]
+      : question.options;
+  const correctOptionId = options[0]?.id ?? null;
+  if (
+    options === question.options &&
+    correctOptionId === question.correctOptionId
+  ) {
+    return question;
+  }
+  return { ...question, options, correctOptionId };
+}
+
+function normalizeQuiz(data: QuizData): QuizData {
+  const questions = data.questions.map(correctOptionFirst);
+  return questions.every((q, i) => q === data.questions[i])
+    ? data
+    : { ...data, questions };
+}
+
 /** A new question starts with the minimum of two options, the first correct. */
 function emptyQuestion(id: string): QuizQuestionSpec {
   return {
@@ -540,7 +577,8 @@ function createMediaEditor(options: MediaEditorOptions): MediaEditor {
 
 interface OptionRow {
   row: HTMLDivElement;
-  radio: HTMLInputElement;
+  /** "Correct answer" badge, shown on the first option only. */
+  badge: HTMLSpanElement;
   textInput: HTMLInputElement;
   error: HTMLParagraphElement;
   media: MediaEditor;
@@ -551,8 +589,8 @@ interface OptionRow {
  * `syncTo` patches inputs in place (preserving focus) instead of rebuilding
  * the DOM on every keystroke. The form has a question tab list (add,
  * select); the ACTIVE question's text, image and options are edited in the
- * tab panel below it, with the correct answer chosen by a radio on each
- * option row. Switching the selected question rebuilds that question's
+ * tab panel below it. The first option is the correct answer (students see
+ * the options shuffled). Switching the selected question rebuilds that question's
  * option rows (an explicit action); within the active question, edits patch
  * in place. All edits emit canonical multi-question {@link QuizData}.
  */
@@ -575,7 +613,7 @@ function createQuizEditorController(
   root.style.flexDirection = "column";
   root.style.gap = `${SPACE[3]}px`;
 
-  let currentData: QuizData = data;
+  let currentData: QuizData = normalizeQuiz(data);
   let currentOnChange = onChange;
   let selectedIndex = 0;
   let bodyQuestionIndex = -1;
@@ -587,7 +625,7 @@ function createQuizEditorController(
   const expandedMedia = new Set<string>();
 
   const emit = (questions: QuizQuestionSpec[]): void => {
-    currentOnChange({ questions });
+    currentOnChange({ questions: questions.map(correctOptionFirst) });
   };
 
   /** Applies `mutate` to the active question and emits the canonical list. */
@@ -608,6 +646,20 @@ function createQuizEditorController(
     if (optionIndex === undefined) return questionKey;
     return `${questionKey}/${active?.options[optionIndex]?.id ?? `#${optionIndex}`}`;
   };
+
+  // --- Shuffle notice ---
+  const shuffleNotice = document.createElement("p");
+  shuffleNotice.className = "interlace-hint quiz-shuffle-notice";
+  shuffleNotice.setAttribute("role", "note");
+  shuffleNotice.textContent =
+    "Answer options are shuffled for each student. Type the correct answer as the first option.";
+  shuffleNotice.style.margin = "0";
+  shuffleNotice.style.padding = `${SPACE[2]}px ${SPACE[3]}px`;
+  shuffleNotice.style.borderRadius = `${RADIUS.sm}`;
+  shuffleNotice.style.backgroundColor = COLORS.accentLighter;
+  shuffleNotice.style.color = COLORS.text;
+  shuffleNotice.style.fontSize = `${TYPE.sm}px`;
+  root.appendChild(shuffleNotice);
 
   // --- Question tabs ---
   const questionsHeader = document.createElement("div");
@@ -741,7 +793,7 @@ function createQuizEditorController(
   questionField.appendChild(questionMedia.root);
   body.appendChild(questionField);
 
-  // Options: heading + hint, then one row per option with a correct radio.
+  // Options: heading + hint, then one row per option (the first is correct).
   const optionsSection = document.createElement("div");
   optionsSection.style.display = "flex";
   optionsSection.style.flexDirection = "column";
@@ -757,14 +809,14 @@ function createQuizEditorController(
   const optionsHint = document.createElement("p");
   optionsHint.id = `${uid}-options-hint`;
   optionsHint.className = "interlace-hint quiz-options-hint";
-  optionsHint.textContent = "Select the correct answer.";
+  optionsHint.textContent = "The first option is the correct answer.";
   optionsHint.style.margin = "0";
   optionsHint.style.fontSize = `${TYPE.sm}px`;
   optionsHint.style.color = COLORS.textMuted;
 
   const optionsContainer = document.createElement("div");
   optionsContainer.className = "quiz-options";
-  optionsContainer.setAttribute("role", "radiogroup");
+  optionsContainer.setAttribute("role", "list");
   optionsContainer.setAttribute("aria-labelledby", optionsHeading.id);
   optionsContainer.setAttribute("aria-describedby", optionsHint.id);
   optionsContainer.style.display = "flex";
@@ -786,16 +838,7 @@ function createQuizEditorController(
           text: "",
         },
       ];
-      // Adding the first option defaults it to correct (ported behavior).
-      const nextCorrectOptionId =
-        question.options.length === 0
-          ? nextOptions[0]!.id
-          : question.correctOptionId;
-      return {
-        ...question,
-        options: nextOptions,
-        correctOptionId: nextCorrectOptionId,
-      };
+      return { ...question, options: nextOptions };
     });
   });
 
@@ -817,11 +860,12 @@ function createQuizEditorController(
     const number = optionIndex + 1;
     const idPrefix = `${uid}-q${selectedIndex}-opt${optionIndex}`;
 
-    // Grid: [radio] [label / input / error + image] [remove].
+    // Grid: [label + badge / input / error + image] [remove].
     const row = document.createElement("div");
     row.className = "quiz-option-row interlace-choice";
+    row.setAttribute("role", "listitem");
     row.style.display = "grid";
-    row.style.gridTemplateColumns = "auto minmax(0, 1fr) auto";
+    row.style.gridTemplateColumns = "minmax(0, 1fr) auto";
     row.style.alignItems = "center";
     row.style.columnGap = `${SPACE[2]}px`;
     row.style.rowGap = `${SPACE[1]}px`;
@@ -829,28 +873,12 @@ function createQuizEditorController(
     // The inputs draw their own focus rings; skip the card's focus-within ring.
     row.style.outline = "none";
 
-    const radio = document.createElement("input");
-    radio.type = "radio";
-    radio.name = `${uid}-correct-${selectedIndex}`;
-    radio.className = "quiz-option-correct";
-    radio.value = option.id;
-    radio.checked =
-      option.id === currentData.questions[selectedIndex]?.correctOptionId;
-    radio.setAttribute("aria-label", `Mark option ${number} as correct`);
-    radio.style.width = "18px";
-    radio.style.height = "18px";
-    radio.style.margin = "0";
-    radio.style.accentColor = COLORS.accent;
-    radio.style.cursor = "pointer";
-    radio.style.gridColumn = "1";
-    radio.style.gridRow = "2";
-    radio.addEventListener("change", () => {
-      if (!radio.checked) return;
-      patchActiveQuestion((question) => ({
-        ...question,
-        correctOptionId: question.options[optionIndex]?.id ?? null,
-      }));
-    });
+    const badge = document.createElement("span");
+    badge.className = "interlace-badge quiz-option-correct-badge";
+    badge.textContent = "Correct answer";
+    badge.style.background = COLORS.correctBg;
+    badge.style.color = COLORS.correctText;
+    badge.style.marginLeft = `${SPACE[2]}px`;
 
     const textInput = createInput(
       "quiz-option-text",
@@ -858,11 +886,20 @@ function createQuizEditorController(
       "Option text",
     );
     textInput.value = option.text;
-    textInput.style.gridColumn = "2";
+    textInput.style.gridColumn = "1";
     textInput.style.gridRow = "2";
     const label = createLabel(`Option ${number}`, textInput.id);
-    label.style.gridColumn = "2";
-    label.style.gridRow = "1";
+    const labelRow = document.createElement("div");
+    labelRow.style.gridColumn = "1";
+    labelRow.style.gridRow = "1";
+    labelRow.style.display = "flex";
+    labelRow.style.alignItems = "center";
+    // Host label styles (e.g. Bootstrap's margin-bottom) would push the
+    // badge below the label's text; the row gap spaces the input instead.
+    label.style.margin = "0";
+    badge.style.lineHeight = "1.4";
+    labelRow.append(label, badge);
+    setShown(badge, optionIndex === 0, "inline-flex");
 
     const error = createErrorText(`${idPrefix}-error`, "quiz-option-error");
     const refreshError = (): void => {
@@ -916,7 +953,7 @@ function createQuizEditorController(
     });
 
     const details = document.createElement("div");
-    details.style.gridColumn = "2";
+    details.style.gridColumn = "1";
     details.style.gridRow = "3";
     details.style.display = "flex";
     details.style.flexDirection = "column";
@@ -927,7 +964,7 @@ function createQuizEditorController(
 
     const remove = createRemoveButton("quiz-option-remove");
     remove.setAttribute("aria-label", `Remove option ${number}`);
-    remove.style.gridColumn = "3";
+    remove.style.gridColumn = "2";
     remove.style.gridRow = "2";
     setRemoveAllowed(
       remove,
@@ -936,25 +973,17 @@ function createQuizEditorController(
     );
     remove.addEventListener("click", () => {
       patchActiveQuestion((question) => {
-        const removed = question.options[optionIndex];
         const nextOptions = question.options.filter(
           (_, i) => i !== optionIndex,
         );
-        return {
-          ...question,
-          options: nextOptions,
-          // Removing the correct option clears correctness; do not shift it.
-          correctOptionId:
-            removed && removed.id === question.correctOptionId
-              ? null
-              : question.correctOptionId,
-        };
+        // The new first option becomes the answer when the first is removed.
+        return { ...question, options: nextOptions };
       });
     });
 
-    row.append(label, radio, textInput, remove, details);
+    row.append(labelRow, textInput, remove, details);
     optionsContainer.appendChild(row);
-    return { row, radio, textInput, error, media };
+    return { row, badge, textInput, error, media };
   };
 
   const selectQuestion = (index: number): void => {
@@ -1051,8 +1080,7 @@ function createQuizEditorController(
     optionRows.forEach((row, optionIndex) => {
       const option = options[optionIndex]!;
       setValue(row.textInput, option.text);
-      row.radio.value = option.id;
-      row.radio.checked = option.id === active.correctOptionId;
+      setShown(row.badge, optionIndex === 0, "inline-flex");
       row.media.sync(
         option.media,
         !!option.media || expandedMedia.has(activeKey(optionIndex)),
@@ -1072,7 +1100,7 @@ function createQuizEditorController(
     nextData: QuizData,
     nextOnChange: (next: QuizData) => void,
   ): void => {
-    currentData = nextData;
+    currentData = normalizeQuiz(nextData);
     currentOnChange = nextOnChange;
     if (currentData.questions.length === 0) {
       currentData = { questions: [emptyQuestion("q-0")] };

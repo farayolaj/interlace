@@ -9,6 +9,7 @@ import { InteractiveVideoPlayer } from "@interlacejs/player";
 import { NativeVideoAdapter } from "@interlacejs/native-adapter";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { COLORS, FONTS, RADIUS, SPACE, TYPE } from "../tokens";
+import { formatTime } from "../time-format";
 import { type MediaAttacher, useAttachMedia } from "./use-attach-media";
 import type { VideoAdapterFactory } from "./use-video-adapter";
 
@@ -24,6 +25,10 @@ export interface PreviewModalStrings extends Strings {
   title: string;
   /** Shown while the player is initializing. */
   loadingLabel: string;
+  /** Shown next to the title when the preview starts part-way; `{time}` is replaced. */
+  startsAtLabel: string;
+  /** Restarts the preview from the beginning. */
+  fromStartLabel: string;
 }
 
 /**
@@ -34,6 +39,8 @@ export const DEFAULT_PREVIEW_MODAL_STRINGS: PreviewModalStrings = {
   ...DEFAULT_STRINGS,
   title: "Preview",
   loadingLabel: "Loading player…",
+  startsAtLabel: "Starting at {time}",
+  fromStartLabel: "Watch from start",
 };
 
 export interface PreviewModalProps {
@@ -60,6 +67,11 @@ export interface PreviewModalProps {
   onClose: () => void;
   strings?: Partial<PreviewModalStrings>;
   onError?: (error: Error) => void;
+  /**
+   * Seconds to start playback from when the modal opens (the editor passes
+   * just before the playhead). The header then offers "Watch from start".
+   */
+  startAt?: number;
 }
 
 /**
@@ -91,6 +103,7 @@ export function PreviewModal({
   onClose,
   strings: stringsOverride,
   onError,
+  startAt,
 }: PreviewModalProps) {
   const strings = { ...DEFAULT_PREVIEW_MODAL_STRINGS, ...stringsOverride };
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -103,7 +116,11 @@ export function PreviewModal({
   onErrorRef.current = onError;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
-  const [adapter, setAdapter] = useState<VideoAdapter | null>(null);
+  /** The adapter, tagged with the session whose <video> it wraps. */
+  const [adapterState, setAdapterState] = useState<{
+    adapter: VideoAdapter;
+    sessionKey: number;
+  } | null>(null);
   /**
    * Aspect ratio of the modal's video frame, derived from the
    * underlying video's intrinsic dimensions. `null` until metadata
@@ -116,6 +133,15 @@ export function PreviewModal({
    */
   const [aspectRatio, setAspectRatio] = useState<number | null>(null);
   const srcToPlay = playbackSrc ?? videoSrc;
+  /**
+   * Each "Watch from start" begins a new session: the video and player
+   * remount so every interaction starts fresh.
+   */
+  const [session, setSession] = useState({ key: 0, fromStart: false });
+  useEffect(() => {
+    if (!isOpen) setSession({ key: 0, fromStart: false });
+  }, [isOpen]);
+  const effectiveStartAt = session.fromStart ? 0 : (startAt ?? 0);
 
   // Declared before the adapter effect so the source is attached first
   // in the same commit; detaches when the <video> unmounts on close.
@@ -133,7 +159,7 @@ export function PreviewModal({
   // Construct the adapter after the <video> mounts; destroy on close.
   useEffect(() => {
     if (!isOpen) {
-      setAdapter(null);
+      setAdapterState(null);
       return;
     }
     const video = videoRef.current;
@@ -149,11 +175,11 @@ export function PreviewModal({
       native = create
         ? create(video, srcToPlay)
         : new NativeVideoAdapter(video);
-      setAdapter(native);
+      setAdapterState({ adapter: native, sessionKey: session.key });
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
       onErrorRef.current?.(error);
-      setAdapter(null);
+      setAdapterState(null);
       return;
     }
     return () => {
@@ -163,9 +189,9 @@ export function PreviewModal({
         // destroy() can throw if the wrapper was already detached;
         // ignore — the DOM is going away anyway.
       }
-      setAdapter(null);
+      setAdapterState(null);
     };
-  }, [isOpen, srcToPlay]);
+  }, [isOpen, srcToPlay, session.key]);
 
   // Focus management: move focus to the close button on open, restore
   // the previously-focused element on close. The player's own
@@ -216,6 +242,8 @@ export function PreviewModal({
   if (!isOpen) return null;
 
   const containerAspectRatio = aspectRatio ?? 16 / 9;
+  const adapter =
+    adapterState?.sessionKey === session.key ? adapterState.adapter : null;
 
   return (
     <div
@@ -273,7 +301,41 @@ export function PreviewModal({
             }}
           >
             {strings.title}
+            {effectiveStartAt > 0 ? (
+              <span
+                data-testid="preview-modal-starts-at"
+                style={{
+                  marginLeft: SPACE[2],
+                  fontWeight: 400,
+                  fontSize: TYPE.sm,
+                  color: "rgba(255, 255, 255, 0.75)",
+                }}
+              >
+                {strings.startsAtLabel.replace(
+                  "{time}",
+                  formatTime(effectiveStartAt),
+                )}
+              </span>
+            ) : null}
           </h3>
+          <div style={{ display: "flex", gap: SPACE[2] }}>
+          {startAt !== undefined && startAt > 0 ? (
+            <button
+              type="button"
+              onClick={() =>
+                setSession((prev) => ({ key: prev.key + 1, fromStart: true }))
+              }
+              data-testid="preview-modal-from-start"
+              className="interlace-btn"
+              style={{
+                backgroundColor: "transparent",
+                border: "1px solid rgba(255, 255, 255, 0.4)",
+                color: COLORS.white,
+              }}
+            >
+              {strings.fromStartLabel}
+            </button>
+          ) : null}
           <button
             ref={closeButtonRef}
             type="button"
@@ -289,6 +351,7 @@ export function PreviewModal({
           >
             {strings.closeLabel}
           </button>
+          </div>
         </div>
         <div
           className="preview-modal-content"
@@ -301,6 +364,7 @@ export function PreviewModal({
           }}
         >
           <div
+            key={session.key}
             className="preview-modal-video-container"
             data-testid="preview-modal-video-container"
             style={{ width: "100%", height: "100%" }}
@@ -333,6 +397,8 @@ export function PreviewModal({
               }}
             >
               <InteractiveVideoPlayer
+                key={session.key}
+                startAt={effectiveStartAt > 0 ? effectiveStartAt : undefined}
                 adapter={adapter}
                 document={document}
                 registry={contentTypeRegistry}

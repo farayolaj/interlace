@@ -17,9 +17,14 @@ const CANONICAL: QuizData = {
         { id: "b", text: "Beta" },
         { id: "c", text: "Gamma" },
       ],
-      correctOptionId: "c",
+      correctOptionId: "a",
     },
   ],
+};
+
+/** Saved before "first option is correct": the answer is the third option. */
+const LEGACY: QuizData = {
+  questions: [{ ...CANONICAL.questions[0]!, correctOptionId: "c" }],
 };
 
 /** Canonical multi-question input. */
@@ -32,7 +37,7 @@ const MULTI: QuizData = {
         { id: "f-a", text: "F A" },
         { id: "f-b", text: "F B" },
       ],
-      correctOptionId: "f-b",
+      correctOptionId: "f-a",
     },
     {
       id: "q-2",
@@ -68,15 +73,17 @@ function type(el: HTMLInputElement | HTMLSelectElement, value: string): void {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function radiosOf(container: HTMLElement): HTMLInputElement[] {
+/** Which option rows show the "Correct answer" badge. */
+function badgesShown(container: HTMLElement): boolean[] {
   return Array.from(
-    container.querySelectorAll<HTMLInputElement>(".quiz-option-correct"),
-  );
+    container.querySelectorAll<HTMLElement>(".quiz-option-correct-badge"),
+  ).map((badge) => badge.style.display !== "none");
 }
 
-function check(radio: HTMLInputElement): void {
-  radio.checked = true;
-  radio.dispatchEvent(new Event("change", { bubbles: true }));
+function optionValues(container: HTMLElement): string[] {
+  return Array.from(
+    container.querySelectorAll<HTMLInputElement>(".quiz-option-text"),
+  ).map((input) => input.value);
 }
 
 /** Resolves the control a `<label>` with exactly `text` points at. */
@@ -88,7 +95,7 @@ function getByLabelText(root: Element, text: string): Element | null {
 }
 
 describe("QuizEditorType", () => {
-  it("mounts the question tabs, question input, answer inputs, media inputs, and correct-answer radios", () => {
+  it("mounts the question tabs, question input, answer inputs, media inputs, and the correct-answer badge", () => {
     const { container } = mountEditor(CANONICAL);
 
     const question = query<HTMLInputElement>(container, ".quiz-question");
@@ -101,9 +108,8 @@ describe("QuizEditorType", () => {
     expect(container.querySelector(".quiz-question-media-alt")).not.toBeNull();
 
     expect(container.querySelector(".quiz-correct-answer")).toBeNull();
-    const radios = radiosOf(container);
-    expect(radios.length).toBe(3);
-    expect(radios.map((r) => r.checked)).toEqual([false, false, true]);
+    expect(container.querySelector(".quiz-option-correct")).toBeNull();
+    expect(badgesShown(container)).toEqual([true, false, false]);
 
     const tabs = container.querySelectorAll(".quiz-question-tab");
     expect(tabs.length).toBe(1);
@@ -141,19 +147,40 @@ describe("QuizEditorType", () => {
       "Options",
     );
     expect(query(container, ".quiz-options-hint").textContent).toBe(
-      "Select the correct answer.",
+      "The first option is the correct answer.",
     );
-    const group = query(container, '[role="radiogroup"]');
+    const group = query(container, '[role="list"]');
     expect(group.getAttribute("aria-labelledby")).toBe(
       query(container, ".quiz-options-heading").id,
     );
-    expect(
-      radiosOf(container).map((r) => r.getAttribute("aria-label")),
-    ).toEqual([
-      "Mark option 1 as correct",
-      "Mark option 2 as correct",
-      "Mark option 3 as correct",
-    ]);
+  });
+
+  it("tells the lecturer that options are shuffled", () => {
+    const { container } = mountEditor(CANONICAL);
+    const notice = query(container, ".quiz-shuffle-notice");
+    expect(notice.textContent).toContain("shuffled for each student");
+    expect(container.firstElementChild?.firstElementChild).toBe(notice);
+  });
+
+  it("keeps the badge level with its label despite host label margins", () => {
+    const { container } = mountEditor(CANONICAL);
+    const badge = query<HTMLElement>(container, ".quiz-option-correct-badge");
+    const row = badge.parentElement!;
+    expect(row.style.alignItems).toBe("center");
+    const label = row.querySelector("label")!;
+    expect(label.style.margin).toBe("0px");
+  });
+
+  it("moves a saved answer to the first option without emitting", () => {
+    const { container, onChange } = mountEditor(LEGACY);
+    expect(optionValues(container)).toEqual(["Gamma", "Alpha", "Beta"]);
+    expect(badgesShown(container)).toEqual([true, false, false]);
+    expect(onChange).not.toHaveBeenCalled();
+
+    type(query<HTMLInputElement>(container, ".quiz-question"), "Edited");
+    const active = lastEmitted(onChange).questions[0]!;
+    expect(active.options.map((o) => o.id)).toEqual(["c", "a", "b"]);
+    expect(active.correctOptionId).toBe("c");
   });
 
   it("renders question tabs as an accessible tab list", () => {
@@ -192,7 +219,7 @@ describe("QuizEditorType", () => {
     expect(data.questions.length).toBe(1);
     expect(data.questions[0]).toMatchObject({ text: "New Q" });
     expect(data.questions[0]?.options).toEqual(CANONICAL.questions[0]?.options);
-    expect(data.questions[0]?.correctOptionId).toBe("c");
+    expect(data.questions[0]?.correctOptionId).toBe("a");
   });
 
   it("keeps focus in the question input across keystrokes", () => {
@@ -212,7 +239,7 @@ describe("QuizEditorType", () => {
 
     const question = query<HTMLInputElement>(container, ".quiz-question");
     expect(question.value).toBe("Second");
-    expect(radiosOf(container).map((r) => r.checked)).toEqual([true]);
+    expect(badgesShown(container)).toEqual([true]);
 
     type(question, "Edited");
     const data = lastEmitted(onChange);
@@ -309,7 +336,7 @@ describe("QuizEditorType", () => {
     const active = data.questions[0]!;
     expect(active.options.length).toBe(4);
     expect(active.options[3]).toEqual({ id: "opt-3", text: "" });
-    expect(active.correctOptionId).toBe("c");
+    expect(active.correctOptionId).toBe("a");
   });
 
   it("defaults the first added option to correct when no correctness exists", () => {
@@ -324,16 +351,7 @@ describe("QuizEditorType", () => {
     expect(data.questions[0]?.correctOptionId).toBe("opt-0");
   });
 
-  it("reports correct-answer changes through the answer radios", () => {
-    const { container, onChange } = mountEditor(CANONICAL);
-    const radios = radiosOf(container);
-    expect(new Set(radios.map((r) => r.name)).size).toBe(1);
-    check(radios[0]!);
-
-    expect(lastEmitted(onChange).questions[0]?.correctOptionId).toBe("a");
-  });
-
-  it("updateEditor moves the checked radio to the new correct answer", () => {
+  it("updateEditor reorders when the host sends a different answer", () => {
     const { container, onChange } = mountEditor(CANONICAL);
     QuizEditorType.updateEditor?.(
       container,
@@ -342,11 +360,8 @@ describe("QuizEditorType", () => {
       },
       onChange,
     );
-    expect(radiosOf(container).map((r) => r.checked)).toEqual([
-      false,
-      true,
-      false,
-    ]);
+    expect(optionValues(container)).toEqual(["Beta", "Alpha", "Gamma"]);
+    expect(badgesShown(container)).toEqual([true, false, false]);
   });
 
   it("disables option removal below two options", () => {
@@ -362,19 +377,7 @@ describe("QuizEditorType", () => {
     });
   });
 
-  it("removing a non-correct option keeps the remaining options and correctness", () => {
-    const { container, onChange } = mountEditor(CANONICAL);
-    const removeButtons = container.querySelectorAll(".quiz-option-remove");
-    (removeButtons[0] as HTMLButtonElement).click();
-
-    const data = lastEmitted(onChange);
-    const active = data.questions[0]!;
-    expect(active.options.map((o) => o.id)).toEqual(["b", "c"]);
-    expect(active.options.map((o) => o.text)).toEqual(["Beta", "Gamma"]);
-    expect(active.correctOptionId).toBe("c");
-  });
-
-  it("removing the correct option clears correctOptionId instead of shifting it", () => {
+  it("removing another option keeps the first as the answer", () => {
     const { container, onChange } = mountEditor(CANONICAL);
     const removeButtons = container.querySelectorAll(".quiz-option-remove");
     (removeButtons[2] as HTMLButtonElement).click();
@@ -382,7 +385,18 @@ describe("QuizEditorType", () => {
     const data = lastEmitted(onChange);
     const active = data.questions[0]!;
     expect(active.options.map((o) => o.id)).toEqual(["a", "b"]);
-    expect(active.correctOptionId).toBeNull();
+    expect(active.correctOptionId).toBe("a");
+  });
+
+  it("removing the first option makes the next one the answer", () => {
+    const { container, onChange } = mountEditor(CANONICAL);
+    const removeButtons = container.querySelectorAll(".quiz-option-remove");
+    (removeButtons[0] as HTMLButtonElement).click();
+
+    const data = lastEmitted(onChange);
+    const active = data.questions[0]!;
+    expect(active.options.map((o) => o.id)).toEqual(["b", "c"]);
+    expect(active.correctOptionId).toBe("b");
   });
 
   it("preserves custom option ids across text edits", () => {
@@ -420,10 +434,15 @@ describe("QuizEditorType", () => {
       query(container, ".quiz-question-media-upload"),
     );
     // A URL is the alternative.
-    const urlField = query<HTMLElement>(container, ".quiz-question-media-src")
-      .parentElement!;
+    const urlField = query<HTMLElement>(
+      container,
+      ".quiz-question-media-src",
+    ).parentElement!;
     expect(urlField.style.display).toBe("none");
-    const mode = query<HTMLButtonElement>(container, ".quiz-question-media-mode");
+    const mode = query<HTMLButtonElement>(
+      container,
+      ".quiz-question-media-mode",
+    );
     expect(mode.textContent).toBe("Use an image URL instead");
     mode.click();
     const src = query<HTMLInputElement>(container, ".quiz-question-media-src");
@@ -440,8 +459,14 @@ describe("QuizEditorType", () => {
     const { container, onChange } = mountEditor(CANONICAL);
     query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
     const file = new File(["<svg/>"], "chart.svg", { type: "image/svg+xml" });
-    const input = query<HTMLInputElement>(container, ".quiz-question-media-file");
-    Object.defineProperty(input, "files", { configurable: true, value: [file] });
+    const input = query<HTMLInputElement>(
+      container,
+      ".quiz-question-media-file",
+    );
+    Object.defineProperty(input, "files", {
+      configurable: true,
+      value: [file],
+    });
     input.dispatchEvent(new Event("change"));
 
     await vi.waitFor(() =>
@@ -457,7 +482,10 @@ describe("QuizEditorType", () => {
     ).not.toBeNull();
 
     // Alt text keeps the uploaded image.
-    type(query<HTMLInputElement>(container, ".quiz-question-media-alt"), "Chart");
+    type(
+      query<HTMLInputElement>(container, ".quiz-question-media-alt"),
+      "Chart",
+    );
     expect(lastEmitted(onChange).questions[0]?.media).toEqual({
       src: expect.stringMatching(/^data:image\/svg\+xml/),
       alt: "Chart",
@@ -535,7 +563,10 @@ describe("QuizEditorType", () => {
   it("explains why a file can't be used", async () => {
     const { container, onChange } = mountEditor(CANONICAL);
     query<HTMLButtonElement>(container, ".quiz-question-media-add").click();
-    const input = query<HTMLInputElement>(container, ".quiz-question-media-file");
+    const input = query<HTMLInputElement>(
+      container,
+      ".quiz-question-media-file",
+    );
     Object.defineProperty(input, "files", {
       configurable: true,
       value: [new File(["x"], "notes.txt", { type: "text/plain" })],
@@ -546,7 +577,9 @@ describe("QuizEditorType", () => {
       container,
       ".quiz-question-media-upload-error",
     );
-    await vi.waitFor(() => expect(error.textContent).toBe("Choose an image file."));
+    await vi.waitFor(() =>
+      expect(error.textContent).toBe("Choose an image file."),
+    );
     expect(error.getAttribute("role")).toBe("alert");
     expect(onChange).not.toHaveBeenCalled();
   });

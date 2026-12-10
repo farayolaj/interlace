@@ -47,8 +47,21 @@ function lastEmitted(onChange: Mock<(next: QuizData) => void>): QuizData {
   return call[0];
 }
 
+/** Which option rows show the "Correct answer" badge. */
+function badgesShown(container: HTMLElement): boolean[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(".quiz-option-correct-badge"),
+  ).map((badge) => badge.style.display !== "none");
+}
+
+function optionValues(container: HTMLElement): string[] {
+  return Array.from(
+    container.querySelectorAll<HTMLInputElement>(".quiz-option-text"),
+  ).map((input) => input.value);
+}
+
 describe("QuizEditor", () => {
-  it("mounts the question input, answers, and a correct-answer radio per answer", () => {
+  it("mounts the question input, answers, and the correct-answer badge on the first answer", () => {
     const { container } = mountQuizEditor({
       data: {
         questions: [
@@ -75,11 +88,30 @@ describe("QuizEditor", () => {
     // One option text input per option (media inputs are separate).
     const optionTexts = editor.querySelectorAll(".quiz-option-text");
     expect(optionTexts.length).toBe(2);
-    const radios = editor.querySelectorAll<HTMLInputElement>(
-      ".quiz-option-correct",
-    );
-    expect(radios.length).toBe(2);
-    expect(radios[0]?.checked).toBe(true);
+    // No correct-answer radios: the first option is always the answer.
+    expect(editor.querySelector(".quiz-option-correct")).toBeNull();
+    expect(badgesShown(container)).toEqual([true, false]);
+  });
+
+  it("shows a notice that options are shuffled for students", () => {
+    const { container } = mountQuizEditor({
+      data: {
+        questions: [
+          {
+            id: "q-0",
+            text: "Q",
+            options: [
+              { id: "opt-0", text: "a" },
+              { id: "opt-1", text: "b" },
+            ],
+            correctOptionId: "opt-0",
+          },
+        ],
+      },
+    });
+    const notice = container.querySelector(".quiz-shuffle-notice");
+    expect(notice).not.toBeNull();
+    expect(notice?.textContent).toContain("shuffled");
   });
 
   it("reports question edits through onChange with canonical emission", () => {
@@ -138,7 +170,7 @@ describe("QuizEditor", () => {
     expect(document.activeElement).toBe(question);
   });
 
-  it("edits a canonical multi-question document and emits canonical data", () => {
+  it("moves a saved answer elsewhere to the front on load without emitting", () => {
     const { container, onChange } = mountQuizEditor({
       data: {
         questions: [
@@ -154,10 +186,9 @@ describe("QuizEditor", () => {
         ],
       },
     });
-    const radios = container.querySelectorAll<HTMLInputElement>(
-      ".quiz-option-correct",
-    );
-    expect([...radios].map((r) => r.checked)).toEqual([false, true]);
+    expect(optionValues(container)).toEqual(["b", "a"]);
+    expect(badgesShown(container)).toEqual([true, false]);
+    expect(onChange).not.toHaveBeenCalled();
 
     const question = container.querySelector(
       ".quiz-question",
@@ -168,8 +199,8 @@ describe("QuizEditor", () => {
     const data = lastEmitted(onChange);
     expect(data.questions[0]?.text).toBe("Edited");
     expect(data.questions[0]?.options).toEqual([
-      { id: "opt-0", text: "a" },
       { id: "opt-1", text: "b" },
+      { id: "opt-0", text: "a" },
     ]);
     expect(data.questions[0]?.correctOptionId).toBe("opt-1");
   });
@@ -206,40 +237,7 @@ describe("QuizEditor", () => {
     expect(data.questions[0]?.correctOptionId).toBe("opt-0");
   });
 
-  it("removing a non-correct option keeps the remaining options and correctness", async () => {
-    const { container, onChange } = mountQuizEditor({
-      data: {
-        questions: [
-          {
-            id: "q-0",
-            text: "Q",
-            options: [
-              { id: "opt-0", text: "a" },
-              { id: "opt-1", text: "b" },
-              { id: "opt-2", text: "c" },
-            ],
-            correctOptionId: "opt-2",
-          },
-        ],
-      },
-    });
-    const editor = container.querySelector(".quiz-editor");
-    if (!editor) throw new Error("expected quiz editor root");
-    const removeButtons = Array.from(
-      editor.querySelectorAll(".quiz-option-remove"),
-    );
-    if (removeButtons[0]) fireEvent.click(removeButtons[0]);
-
-    await waitFor(() => {
-      const data = lastEmitted(onChange);
-      expect(data.questions[0]?.options.map((o) => o.text)).toEqual(["b", "c"]);
-      // Ids are preserved; the correct option (the third originally) keeps
-      // its id rather than being shifted.
-      expect(data.questions[0]?.correctOptionId).toBe("opt-2");
-    });
-  });
-
-  it("removing the correct option clears correctOptionId", async () => {
+  it("removing another option keeps the first as the answer", async () => {
     const { container, onChange } = mountQuizEditor({
       data: {
         questions: [
@@ -261,16 +259,20 @@ describe("QuizEditor", () => {
     const removeButtons = Array.from(
       editor.querySelectorAll(".quiz-option-remove"),
     );
-    if (removeButtons[0]) fireEvent.click(removeButtons[0]);
+    if (!removeButtons[2]) throw new Error("expected remove buttons");
+    fireEvent.click(removeButtons[2]);
 
     await waitFor(() => {
       const data = lastEmitted(onChange);
-      expect(data.questions[0]?.options.map((o) => o.text)).toEqual(["b", "c"]);
-      expect(data.questions[0]?.correctOptionId).toBeNull();
+      expect(data.questions[0]?.options.map((o) => o.id)).toEqual([
+        "opt-0",
+        "opt-1",
+      ]);
+      expect(data.questions[0]?.correctOptionId).toBe("opt-0");
     });
   });
 
-  it("reports the correct-answer change via the answer's radio", () => {
+  it("removing the first option makes the next one the answer", async () => {
     const { container, onChange } = mountQuizEditor({
       data: {
         questions: [
@@ -287,12 +289,19 @@ describe("QuizEditor", () => {
         ],
       },
     });
-    const radios = container.querySelectorAll<HTMLInputElement>(
-      ".quiz-option-correct",
+    const editor = container.querySelector(".quiz-editor");
+    if (!editor) throw new Error("expected quiz editor root");
+    const removeButtons = Array.from(
+      editor.querySelectorAll(".quiz-option-remove"),
     );
-    fireEvent.click(radios[2]!);
-    expect(onChange).toHaveBeenCalled();
-    expect(lastEmitted(onChange).questions[0]?.correctOptionId).toBe("opt-2");
+    if (!removeButtons[0]) throw new Error("expected remove buttons");
+    fireEvent.click(removeButtons[0]);
+
+    await waitFor(() => {
+      const data = lastEmitted(onChange);
+      expect(data.questions[0]?.options.map((o) => o.text)).toEqual(["b", "c"]);
+      expect(data.questions[0]?.correctOptionId).toBe("opt-1");
+    });
   });
 
   it("returns getMaximumScore() = the question count", () => {

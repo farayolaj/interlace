@@ -1,13 +1,35 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { QuizContentType } from "./quiz-content-type";
 import {
   renderQuizPlayback,
+  shuffled,
   unmountQuizPlayback,
 } from "./quiz-player";
 import type { QuizData } from "./schema";
 
+// Options are shuffled per viewing. Pin the shuffle to the authored order
+// so the tests below can address options by position.
+beforeEach(() => {
+  vi.spyOn(Math, "random").mockReturnValue(0.999999);
+});
+
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
+});
+
+describe("shuffled", () => {
+  it("returns every item once, in a new array", () => {
+    vi.restoreAllMocks();
+    const input = ["a", "b", "c", "d", "e"];
+    const out = shuffled(input);
+    expect(out).not.toBe(input);
+    expect([...out].sort()).toEqual(input);
+  });
+
+  it("reorders with the given random source", () => {
+    expect(shuffled(["a", "b", "c"], () => 0)).toEqual(["b", "c", "a"]);
+  });
 });
 
 /** Canonical single-question data (with media). */

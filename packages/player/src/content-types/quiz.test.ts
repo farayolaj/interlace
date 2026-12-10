@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, afterEach } from "vitest";
+import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
 import {
   QuizContentType,
   renderQuizPlayback,
@@ -6,8 +6,14 @@ import {
   type QuizData,
 } from "./quiz";
 
+// Playback shuffles options; pin Math.random so they keep authored order.
+beforeEach(() => {
+  vi.spyOn(Math, "random").mockReturnValue(0.999999);
+});
+
 afterEach(() => {
   document.body.innerHTML = "";
+  vi.restoreAllMocks();
 });
 
 /** Canonical single-question quiz data. */

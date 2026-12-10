@@ -28,7 +28,9 @@ describe("CompletedTag", () => {
 
     const tag = container.firstChild as HTMLElement;
     expect(tag).toHaveStyle("position: absolute");
-    expect(tag).toHaveStyle("left: 25%");
+    // Fixed size, positioned like the anchor (kept inside the video).
+    const style = tag.getAttribute("style") ?? "";
+    expect(style).toContain("25%");
     expect(tag).toHaveStyle("top: 75%");
   });
 

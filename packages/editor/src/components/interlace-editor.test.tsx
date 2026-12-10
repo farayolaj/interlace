@@ -140,6 +140,21 @@ function makePopulatedDocument(): SerializedInteractiveMediaDocument {
   };
 }
 
+/** Renames the `index`-th interaction from its row heading (pen button). */
+function renameInteraction(title: string, index = 0) {
+  fireEvent.click(screen.getAllByTestId(/^interaction-.+-rename$/)[index]!);
+  const input = screen.getByTestId(/^interaction-.+-title-input$/);
+  fireEvent.change(input, { target: { value: title } });
+  fireEvent.keyDown(input, { key: "Enter" });
+}
+
+/** Types a mm:ss time into an inspector time input and commits it. */
+function commitTime(testId: string, text: string) {
+  const input = screen.getByTestId(testId);
+  fireEvent.change(input, { target: { value: text } });
+  fireEvent.blur(input);
+}
+
 describe("InterlaceEditor", () => {
   it("shows the video source step first when no document is provided", () => {
     render(
@@ -674,13 +689,14 @@ describe("InterlaceEditor", () => {
     );
 
     // Add a blocking hook (lands at the current playhead — 0s here).
-    // It starts PENDING (no content type): the Hook section shows the
-    // details with the picker, and the content editor is hidden.
+    // It starts PENDING (no content type, no title): its row in the
+    // interactions list is expanded with the picker, and the content
+    // editor is hidden.
     fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
-    expect(screen.getByTestId("interlace-editor-hook")).toBeInTheDocument();
+    expect(screen.getByTestId("inspector-panel")).toBeInTheDocument();
     expect(screen.queryByTestId("content-type-editor")).toBeNull();
 
     // Pick the content type in Hook details — this materializes the
@@ -692,11 +708,14 @@ describe("InterlaceEditor", () => {
       expect(screen.getByTestId("content-type-editor")).toBeInTheDocument();
     });
 
-    // Rename through the inspector title input — the update is live.
-    const titleInput = screen.getByTestId(
-      "inspector-panel-title",
-    ) as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Renamed" } });
+    // Choosing the type gives the untitled interaction a default title
+    // (the registry has no display name, so the type id is used).
+    expect(screen.getByTestId(/^interaction-.+-title$/)).toHaveTextContent(
+      "quiz-editor 1",
+    );
+    // The embedded inspector has no title input; rename from the row.
+    expect(screen.queryByTestId("inspector-panel-title")).toBeNull();
+    renameInteraction("Renamed");
 
     await waitFor(() => {
       expect(screen.getAllByText("Renamed").length).toBeGreaterThan(0);
@@ -731,10 +750,8 @@ describe("InterlaceEditor", () => {
         .items[0]?.hook;
 
     fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    // Choosing the type also names it, so Save is not blocked.
     fireEvent.click(await screen.findByRole("radio", { name: "quiz-editor" }));
-    fireEvent.change(await screen.findByTestId("inspector-panel-title"), {
-      target: { value: "Check-in" },
-    });
 
     // New hooks are blocking and not skippable.
     const deny = screen.getByTestId("inspector-panel-skip-deny");
@@ -771,27 +788,37 @@ describe("InterlaceEditor", () => {
 
     fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
+    expect(screen.queryByTestId("interactions-panel-save-blocked")).toBeNull();
 
     // Save without picking a content type: the pending hook is
-    // editor-local only, so Save is blocked and lists what to fix
-    // instead of silently dropping it.
+    // editor-local only, so Save is blocked: a banner appears, the row
+    // is marked and the inspector lists what to fix.
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
     expect(onSave).not.toHaveBeenCalled();
-    const issues = screen.getByTestId("interlace-editor-save-issues");
-    expect(issues).toHaveTextContent("Choose a content type");
-    expect(issues).toHaveTextContent("Add a title");
+    expect(
+      screen.getByTestId("interactions-panel-save-blocked"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId(/^interaction-.+-attention$/)).toHaveTextContent(
+      "Needs attention",
+    );
+    const panel = screen.getByTestId("inspector-panel");
+    expect(panel).toHaveTextContent("Choose a content type");
+    expect(panel).toHaveTextContent("Add a title");
+    // The old separate issues list is gone.
+    expect(screen.queryByTestId("interlace-editor-save-issues")).toBeNull();
 
     // Deleting the draft unblocks Save; the document has no items.
     fireEvent.click(screen.getByTestId("inspector-panel-delete"));
+    expect(screen.queryByTestId("interactions-panel-save-blocked")).toBeNull();
+    expect(screen.getByTestId("interactions-panel-empty")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
     expect(onSave).toHaveBeenCalled();
     const last = onSave.mock.calls[onSave.mock.calls.length - 1]?.[0] as
       | SerializedInteractiveMediaDocument
       | undefined;
     expect(last?.items).toHaveLength(0);
-    expect(screen.queryByTestId("interlace-editor-save-issues")).toBeNull();
   });
 
   it("keeps a pending hook across parent re-renders with an unstable onError", async () => {
@@ -825,18 +852,18 @@ describe("InterlaceEditor", () => {
 
     fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
 
     // Unrelated parent re-renders (new onError identity per render):
     // the pending draft must survive.
     fireEvent.click(screen.getByTestId("force"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
     fireEvent.click(screen.getByTestId("force"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
   });
 
@@ -853,13 +880,13 @@ describe("InterlaceEditor", () => {
 
     fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
 
     // Delete the pending hook via Hook details.
     fireEvent.click(screen.getByTestId("inspector-panel-delete"));
     await waitFor(() => {
-      expect(screen.queryAllByText("Untitled hook")).toHaveLength(0);
+      expect(screen.queryAllByText("Untitled interaction")).toHaveLength(0);
     });
 
     // The store is untouched.
@@ -883,7 +910,7 @@ describe("InterlaceEditor", () => {
 
     fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
 
     // Move the pending hook's placement via the manual inputs before
@@ -893,18 +920,20 @@ describe("InterlaceEditor", () => {
     ) as HTMLInputElement;
     fireEvent.change(x, { target: { value: "12" } });
 
-    // Materialize (and name it, so Save is not blocked).
+    // Materialize (choosing the type names it, so Save is not blocked).
     fireEvent.click(await screen.findByRole("radio", { name: "quiz-editor" }));
-    fireEvent.change(screen.getByTestId("inspector-panel-title"), {
-      target: { value: "Hook" },
-    });
 
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
     const last = onSave.mock.calls[onSave.mock.calls.length - 1]?.[0] as
       | SerializedInteractiveMediaDocument
       | undefined;
-    const placement = last?.items?.[0]?.hook?.placement as { x?: number };
-    expect(placement.x).toBe(12);
+    // Anchors have a fixed size: only the position is authored.
+    expect(last?.items?.[0]?.hook?.placement).toEqual({
+      x: 12,
+      y: 50,
+      width: 20,
+      height: 20,
+    });
   });
 
   it("manual time inputs clamp beyond the video duration (blocking timestamp)", async () => {
@@ -921,10 +950,7 @@ describe("InterlaceEditor", () => {
     );
 
     fireEvent.click(await screen.findByTestId("timeline-keyframe"));
-    const timestamp = screen.getByTestId(
-      "inspector-panel-timestamp",
-    ) as HTMLInputElement;
-    fireEvent.change(timestamp, { target: { value: "100" } });
+    commitTime("inspector-panel-timestamp", "1:40");
 
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
     const last = onSave.mock.calls[onSave.mock.calls.length - 1]?.[0] as
@@ -969,12 +995,10 @@ describe("InterlaceEditor", () => {
 
     fireEvent.click(await screen.findByTestId("timeline-keyframe"));
 
-    // Start beyond the duration (end valid): the origin is bounded
-    // inside the video.
-    const start = screen.getByTestId(
-      "inspector-panel-start",
-    ) as HTMLInputElement;
-    fireEvent.change(start, { target: { value: "100" } });
+    // Start beyond the duration: the origin is bounded inside the
+    // video (moving the start keeps the duration, so the end is
+    // clamped too).
+    commitTime("inspector-panel-start", "1:40");
 
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
     const first = onSave.mock.calls[onSave.mock.calls.length - 1]?.[0] as
@@ -987,9 +1011,8 @@ describe("InterlaceEditor", () => {
     expect(firstHook.start).toBe(59);
     expect(firstHook.end).toBe(60);
 
-    // Both ends beyond the duration: fully clamped inside.
-    const end = screen.getByTestId("inspector-panel-end") as HTMLInputElement;
-    fireEvent.change(end, { target: { value: "110" } });
+    // A duration running past the end of the video: clamped inside.
+    commitTime("inspector-panel-duration", "0:50");
 
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
     const second = onSave.mock.calls[onSave.mock.calls.length - 1]?.[0] as
@@ -1036,11 +1059,8 @@ describe("InterlaceEditor", () => {
     fireEvent.click(screen.getByTestId("inspector-panel-type-non-blocking"));
 
     // Pending hooks are not serialized — pick the content type to
-    // materialize (and name it) before saving.
+    // materialize (which also names it) before saving.
     fireEvent.click(await screen.findByRole("radio", { name: "quiz-editor" }));
-    fireEvent.change(screen.getByTestId("inspector-panel-title"), {
-      target: { value: "Hook" },
-    });
 
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
     const last = onSave.mock.calls[onSave.mock.calls.length - 1]?.[0] as
@@ -1166,16 +1186,23 @@ describe("InterlaceEditor", () => {
     );
 
     fireEvent.click(await screen.findByTestId("timeline-keyframe"));
-    expect(
-      await screen.findByTestId("interlace-editor-hook"),
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("inspector-panel")).toBeInTheDocument();
+    expect(screen.getByTestId("interaction-c1-header")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
 
     // A background click on the track (not on a keyframe) clears the
-    // selection; the Hook section disappears.
+    // selection; the row collapses but the list stays.
     fireEvent.pointerDown(screen.getByTestId("keyframe-timeline-track"));
     await waitFor(() => {
-      expect(screen.queryByTestId("interlace-editor-hook")).toBeNull();
+      expect(screen.queryByTestId("inspector-panel")).toBeNull();
     });
+    expect(screen.getByTestId("interaction-c1-header")).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(screen.getByTestId("interactions-panel")).toBeInTheDocument();
   });
 
   it("deselecting keeps a pending hook as a re-selectable draft", async () => {
@@ -1192,24 +1219,22 @@ describe("InterlaceEditor", () => {
 
     fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
 
     // Deselect via the track background: the selection clears (the
-    // Hook section disappears) but the pending draft stays.
+    // row collapses) but the pending draft stays.
     fireEvent.pointerDown(screen.getByTestId("keyframe-timeline-track"));
     await waitFor(() => {
-      expect(screen.queryByTestId("interlace-editor-hook")).toBeNull();
+      expect(screen.queryByTestId("inspector-panel")).toBeNull();
     });
     expect(
-      (await screen.findAllByText("Untitled hook")).length,
+      (await screen.findAllByText("Untitled interaction")).length,
     ).toBeGreaterThan(0);
 
-    // Re-select: the Hook section returns.
-    fireEvent.click(screen.getAllByText("Untitled hook")[0]!);
-    expect(
-      await screen.findByTestId("interlace-editor-hook"),
-    ).toBeInTheDocument();
+    // Re-select: the row expands again.
+    fireEvent.click(screen.getAllByText("Untitled interaction")[0]!);
+    expect(await screen.findByTestId("inspector-panel")).toBeInTheDocument();
   });
 
   it("replace flow: cancel restores the authoring surface and keeps existing items", async () => {
@@ -1480,9 +1505,7 @@ describe("InterlaceEditor", () => {
     // The Hook section appears with the hook's details, and — the
     // hook already has a content type — the inline content editor
     // mounts.
-    expect(
-      await screen.findByTestId("interlace-editor-hook"),
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("inspector-panel")).toBeInTheDocument();
     expect(
       await screen.findByTestId("content-type-editor"),
     ).toBeInTheDocument();
@@ -1547,9 +1570,7 @@ describe("InterlaceEditor", () => {
     const entries = await screen.findAllByTestId("timeline-keyframe");
     fireEvent.click(entries[0]!);
     expect(video.currentTime).toBe(10);
-    expect(
-      await screen.findByTestId("interlace-editor-hook"),
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("inspector-panel")).toBeInTheDocument();
 
     // A different entry is clicked: re-seek and the Hook section
     // re-renders with that hook's content.
@@ -1655,9 +1676,7 @@ describe("InterlaceEditor", () => {
     const entry = await screen.findByTestId("timeline-keyframe");
     // The click should not throw; the Hook section still shows.
     fireEvent.click(entry);
-    expect(
-      await screen.findByTestId("interlace-editor-hook"),
-    ).toBeInTheDocument();
+    expect(await screen.findByTestId("inspector-panel")).toBeInTheDocument();
     expect(setter).toHaveBeenCalledWith(10);
   });
 
@@ -1820,7 +1839,7 @@ describe("InterlaceEditor playback source", () => {
 
   it("cleans up before re-attaching on a source change and on unmount", () => {
     const cleanups: Array<ReturnType<typeof vi.fn>> = [];
-    const attachMedia = vi.fn(() => {
+    const attachMedia = vi.fn((_video: HTMLVideoElement, _src: string) => {
       const cleanup = vi.fn();
       cleanups.push(cleanup);
       return cleanup;
@@ -2059,7 +2078,10 @@ describe("InterlaceEditor layout options and handle", () => {
   it("does not repeat the select-a-hook hint while there are no hooks", () => {
     render(<InterlaceEditor {...baseProps()} document={makeDocument()} />);
     expect(screen.queryByTestId("interlace-editor-selection-hint")).toBeNull();
-    expect(screen.getByText(/No hooks yet/)).toBeInTheDocument();
+    expect(screen.getAllByText(/No interactions yet/).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.getByTestId("interactions-panel-empty")).toBeInTheDocument();
   });
 
   it("hides the Replace video button when asked, and replaceVideo() still works", () => {
@@ -2197,6 +2219,36 @@ describe("InterlaceEditor layout options and handle", () => {
     expect(column.style.position).toBe("sticky");
     expect(column.style.top).toBe("60px"); // 52px header + 8px gap
     offsetHeight.mockRestore();
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [876, true],
+    [720, true],
+    [719, false],
+  ])("a %ipx-wide editor uses two columns: %s", (width, wide) => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: (entries: unknown[]) => void) {}
+        observe(target: Element) {
+          this.callback([{ target, contentRect: { width } }]);
+        }
+        disconnect() {}
+      },
+    );
+    render(<InterlaceEditor {...baseProps()} document={makeDocument()} />);
+    const layout = screen.queryByTestId("interlace-editor-layout-wide");
+    if (wide) {
+      expect(layout!.children[1]).toContainElement(
+        screen.getByTestId("interactions-panel"),
+      );
+      expect((layout!.firstElementChild as HTMLElement).style.position).toBe(
+        "sticky",
+      );
+    } else {
+      expect(layout).toBeNull();
+    }
     vi.unstubAllGlobals();
   });
 
@@ -2369,11 +2421,7 @@ describe("InterlaceEditor onDirtyChange", () => {
       expect(screen.getAllByText("Quiz 1").length).toBeGreaterThan(0);
     });
 
-    fireEvent.click(screen.getAllByText("Quiz 1")[0]!);
-    const titleInput = (await screen.findByTestId(
-      "inspector-panel-title",
-    )) as HTMLInputElement;
-    fireEvent.change(titleInput, { target: { value: "Renamed" } });
+    renameInteraction("Renamed");
     await waitFor(() => expect(lastDirty(onDirtyChange)).toBe(true));
 
     fireEvent.click(screen.getByTestId("interlace-editor-save"));
@@ -2444,7 +2492,7 @@ describe("InterlaceEditor onDirtyChange", () => {
       );
     });
 
-    it("blocks save on content type validation and links to the hook", () => {
+    it("blocks save on content type validation and marks the interaction", () => {
       const registry = new ContentTypeRegistry();
       registry.register({
         ...makeQuizContentType(),
@@ -2470,10 +2518,18 @@ describe("InterlaceEditor onDirtyChange", () => {
       fireEvent.click(screen.getByTestId("interlace-editor-save"));
 
       expect(onSave).not.toHaveBeenCalled();
-      const issues = screen.getByTestId("interlace-editor-save-issues");
-      expect(issues).toHaveTextContent("Quiz 1 (0:10): Question 1 needs text");
-      fireEvent.click(screen.getByRole("button", { name: "Go to hook" }));
-      expect(screen.getByTestId("inspector-panel-title")).toHaveValue("Quiz 1");
+      expect(
+        screen.getByTestId("interactions-panel-save-blocked"),
+      ).toBeInTheDocument();
+      const attention = screen.getByTestId("interaction-c1-attention");
+      expect(attention).toHaveTextContent("Needs attention");
+      expect(attention).toHaveAttribute("title", "Question 1 needs text");
+      expect(screen.queryByRole("button", { name: /Go to/ })).toBeNull();
+      // Expanding the row shows the issue in the edit form.
+      fireEvent.click(screen.getByTestId("interaction-c1-header"));
+      expect(screen.getByTestId("inspector-panel")).toHaveTextContent(
+        "Question 1 needs text",
+      );
     });
 
     it("shows readable content type names from the registry", () => {
@@ -2554,9 +2610,7 @@ describe("InterlaceEditor onDirtyChange", () => {
       );
 
       fireEvent.click(await screen.findByTestId("timeline-keyframe"));
-      fireEvent.change(screen.getByTestId("inspector-panel-title"), {
-        target: { value: "Renamed" },
-      });
+      renameInteraction("Renamed");
       // The content editor was not re-rendered by the rename, so it still
       // holds the callback it was first given.
       const question = document.querySelector(
@@ -2584,5 +2638,470 @@ describe("InterlaceEditor onDirtyChange", () => {
         screen.getByTestId("interlace-editor-video-duration"),
       ).toHaveTextContent("Duration 1:00");
     });
+  });
+});
+
+describe("InterlaceEditor interactions list and defaults", () => {
+  function makeNamedRegistry(): ContentTypeRegistry {
+    const registry = new ContentTypeRegistry();
+    registry.register({
+      ...makeQuizContentType(),
+      getDisplayName: () => "Quiz",
+    });
+    registry.register({
+      getId: () => "poll",
+      getVersion: () => 1,
+      getMaximumScore: () => undefined,
+      getDisplayName: () => "Poll",
+      renderEditor: () => {},
+      renderPlayback: () => {},
+    });
+    return registry;
+  }
+
+  function quizItem(
+    id: string,
+    title: string,
+    timestamp: number,
+    contentTypeId = "quiz-editor",
+  ): SerializedInteractiveMediaDocument["items"][number] {
+    return {
+      id,
+      title,
+      hook: {
+        type: "blocking",
+        timestamp,
+        placement: { x: 50, y: 50, width: 20, height: 20 },
+      },
+      content: {
+        contentTypeId,
+        version: 1,
+        data: { question: "Q", options: ["a", "b"], correctIndex: 0 },
+      },
+    };
+  }
+
+  /** Stubs the authoring video's playhead and notifies the editor. */
+  async function setPlayhead(container: HTMLElement, seconds: number) {
+    const video = await waitFor(() => {
+      const v = container.querySelector(
+        '[data-testid="interlace-editor-preview-video"]',
+      ) as HTMLVideoElement | null;
+      if (!v) throw new Error("expected preview video");
+      return v;
+    });
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      get: () => seconds,
+      set: vi.fn(),
+    });
+    video.pause = vi.fn();
+    fireEvent.timeUpdate(video);
+    return video;
+  }
+
+  function lastSaved(onSave: ReturnType<typeof vi.fn>) {
+    return onSave.mock.calls.at(-1)?.[0] as SerializedInteractiveMediaDocument;
+  }
+
+  it("headings say Timeline and Interactions", () => {
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makeDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Timeline")).toBeInTheDocument();
+    expect(screen.getByTestId("interactions-panel")).toHaveAccessibleName(
+      "Interactions",
+    );
+    expect(
+      screen.getByRole("button", { name: "Add interaction" }),
+    ).toBeInTheDocument();
+  });
+
+  it("lists interactions sorted by time with time badges and type labels", () => {
+    const doc = makeDocument({
+      items: [
+        quizItem("late", "Late", 65),
+        {
+          ...quizItem("range", "Range", 20),
+          hook: {
+            type: "non-blocking",
+            start: 20,
+            end: 35,
+            placement: { x: 50, y: 50, width: 20, height: 20 },
+            revealBehavior: "click",
+          },
+        },
+        quizItem("early", "Early", 5),
+      ],
+    });
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={doc}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    const titles = screen
+      .getAllByTestId(/^interaction-.+-title$/)
+      .map((el) => el.textContent);
+    expect(titles).toEqual(["Early", "Range", "Late"]);
+    expect(screen.getByTestId("interaction-early-time")).toHaveTextContent(
+      "0:05",
+    );
+    expect(screen.getByTestId("interaction-range-time")).toHaveTextContent(
+      "0:20–0:35",
+    );
+    expect(screen.getByTestId("interaction-late-time")).toHaveTextContent(
+      "1:05",
+    );
+    expect(screen.getByTestId("interaction-early-header")).toHaveTextContent(
+      "Pauses video",
+    );
+    expect(screen.getByTestId("interaction-range-header")).toHaveTextContent(
+      "Overlay",
+    );
+    // Nothing is selected yet: every row is collapsed.
+    expect(screen.queryByTestId("inspector-panel")).toBeNull();
+  });
+
+  it("expanding a row selects the interaction; collapsing it deselects", async () => {
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makePopulatedDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    const header = screen.getByTestId("interaction-c1-header");
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "true");
+    const body = screen.getByTestId("interaction-c1-body");
+    expect(within(body).getByTestId("inspector-panel")).toBeInTheDocument();
+    // Embedded: no heading or title input inside the row.
+    expect(within(body).queryByText("Interaction details")).toBeNull();
+    expect(within(body).queryByTestId("inspector-panel-title")).toBeNull();
+    // Timeline edits show up in the row's time badge.
+    fireEvent.keyDown(screen.getByTestId("timeline-keyframe"), {
+      key: "ArrowRight",
+    });
+    expect(screen.getByTestId("interaction-c1-time")).toHaveTextContent("0:11");
+
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("interaction-c1-body")).toBeNull();
+  });
+
+  it("renames an interaction from its row heading; Escape cancels", async () => {
+    const onSave = vi.fn();
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makePopulatedDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("interaction-c1-rename"));
+    let input = screen.getByTestId("interaction-c1-title-input");
+    expect(input).toHaveValue("Quiz 1");
+    fireEvent.change(input, { target: { value: "Ignored" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.getByTestId("interaction-c1-title")).toHaveTextContent(
+      "Quiz 1",
+    );
+    // Renaming does not toggle the row.
+    expect(screen.queryByTestId("inspector-panel")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("interaction-c1-rename"));
+    input = screen.getByTestId("interaction-c1-title-input");
+    fireEvent.change(input, { target: { value: "Warm-up" } });
+    fireEvent.blur(input);
+    expect(screen.getByTestId("interaction-c1-title")).toHaveTextContent(
+      "Warm-up",
+    );
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    expect(lastSaved(onSave).items[0]?.title).toBe("Warm-up");
+  });
+
+  it("shows the list beside the video in the wide layout, ignoring hideEmptyInspector", () => {
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: (entries: unknown[]) => void) {}
+        observe(target: Element) {
+          this.callback([{ target, contentRect: { width: 1400 } }]);
+        }
+        disconnect() {}
+      },
+    );
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makeDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+        hideEmptyInspector
+      />,
+    );
+    const wide = screen.getByTestId("interlace-editor-layout-wide");
+    expect(wide.children).toHaveLength(2);
+    expect(wide.children[1]).toContainElement(
+      screen.getByTestId("interactions-panel"),
+    );
+    expect(screen.getByTestId("interactions-panel-empty")).toBeInTheDocument();
+    expect(screen.queryByTestId("interlace-editor-no-hook")).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("names an interaction after its type when the type is chosen", async () => {
+    const onSave = vi.fn();
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeNamedRegistry()}
+        document={makeDocument({
+          items: [
+            quizItem("q3", "Quiz 3", 10),
+            quizItem("custom", "Recap", 20),
+            quizItem("p1", "Quiz 7", 30, "poll"),
+          ],
+        })}
+        onUpload={vi.fn(async () => "x")}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    // Untitled until a type is chosen.
+    expect(screen.getByTestId("inspector-panel")).toHaveTextContent(
+      "Add a title",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /Quiz/ }));
+    // One more than the highest "Quiz N" among quizzes (the poll's
+    // "Quiz 7" does not count).
+    await waitFor(() => {
+      expect(screen.getAllByText("Quiz 4").length).toBeGreaterThan(0);
+    });
+    expect(screen.getByTestId("inspector-panel")).not.toHaveTextContent(
+      "Add a title",
+    );
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    expect(onSave).toHaveBeenCalled();
+    expect(lastSaved(onSave).items.map((item) => item.title)).toContain(
+      "Quiz 4",
+    );
+  });
+
+  it("never reuses an id already used by a loaded interaction", async () => {
+    const onSave = vi.fn();
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeNamedRegistry()}
+        document={makeDocument({
+          items: [quizItem("hook-1", "A", 10), quizItem("hook-2", "B", 20)],
+        })}
+        onUpload={vi.fn(async () => "x")}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    fireEvent.click(screen.getByRole("radio", { name: /Quiz/ }));
+    await waitFor(() => {
+      expect(screen.getAllByTestId(/^interaction-.+-row$/)).toHaveLength(3);
+    });
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    const ids = lastSaved(onSave).items.map((item) => item.id);
+    expect(new Set(ids).size).toBe(3);
+  });
+
+  it("numbers the first interaction of a type 1", async () => {
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeNamedRegistry()}
+        document={makeDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    fireEvent.click(screen.getByRole("radio", { name: /Poll/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId(/^interaction-.+-title$/)).toHaveTextContent(
+        "Poll 1",
+      );
+    });
+  });
+
+  it("changing type renames a default title and keeps a custom one", async () => {
+    const onSave = vi.fn();
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeNamedRegistry()}
+        document={makeDocument({
+          items: [
+            quizItem("q1", "Quiz 1", 10),
+            quizItem("q2", "Quiz 2", 20),
+            quizItem("custom", "Recap", 30),
+          ],
+        })}
+        onUpload={vi.fn(async () => "x")}
+        onSave={onSave}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("interaction-q2-header"));
+    fireEvent.click(screen.getByTestId("inspector-panel-change-type"));
+    fireEvent.click(screen.getByRole("radio", { name: /Poll/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("interaction-q2-title")).toHaveTextContent(
+        "Poll 1",
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("interaction-custom-header"));
+    fireEvent.click(screen.getByTestId("inspector-panel-change-type"));
+    fireEvent.click(screen.getByRole("radio", { name: /Poll/ }));
+    await waitFor(() => {
+      expect(screen.getByTestId("interaction-custom-header")).toHaveTextContent(
+        "Recap",
+      );
+    });
+
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    const items = lastSaved(onSave).items;
+    expect(items.find((item) => item.id === "q2")).toMatchObject({
+      title: "Poll 1",
+      content: { contentTypeId: "poll" },
+    });
+    expect(items.find((item) => item.id === "custom")).toMatchObject({
+      title: "Recap",
+      content: { contentTypeId: "poll" },
+    });
+  });
+
+  it("creates new interactions at the playhead rounded to whole seconds", async () => {
+    const onSave = vi.fn();
+    const { container } = render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makeDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={onSave}
+      />,
+    );
+    await setPlayhead(container, 12.6);
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    fireEvent.click(screen.getByRole("radio", { name: "quiz-editor" }));
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    expect(lastSaved(onSave).items[0]?.hook).toMatchObject({
+      type: "blocking",
+      timestamp: 13,
+    });
+  });
+
+  it("rounds the default non-blocking range", async () => {
+    const onSave = vi.fn();
+    const { container } = render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makeDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={onSave}
+      />,
+    );
+    await setPlayhead(container, 20.4);
+    fireEvent.click(screen.getByTestId("keyframe-timeline-add"));
+    fireEvent.click(screen.getByTestId("inspector-panel-type-non-blocking"));
+    fireEvent.click(screen.getByRole("radio", { name: "quiz-editor" }));
+    fireEvent.click(screen.getByTestId("interlace-editor-save"));
+    const hook = lastSaved(onSave).items[0]?.hook as {
+      start: number;
+      end: number;
+    };
+    expect(Number.isInteger(hook.start)).toBe(true);
+    expect(Number.isInteger(hook.end)).toBe(true);
+    expect(hook.start).toBe(20);
+    expect(hook.end).toBe(30);
+  });
+
+  it("shows the selected interaction's title in the placement box", async () => {
+    render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makePopulatedDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("interaction-c1-header"));
+    const rect = await screen.findByTestId("placement-editor-rect");
+    expect(rect).toHaveTextContent("Quiz 1");
+    expect(screen.queryByTestId("placement-editor-handle-se")).toBeNull();
+  });
+
+  it("the Preview button starts one second before the playhead", async () => {
+    const { container } = render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makePopulatedDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    await setPlayhead(container, 42);
+    fireEvent.click(screen.getByTestId("interlace-editor-open-preview"));
+    expect(
+      await screen.findByTestId("preview-modal-starts-at"),
+    ).toHaveTextContent("Starting at 0:41");
+    expect(screen.getByTestId("preview-modal-from-start")).toHaveTextContent(
+      "Watch from start",
+    );
+  });
+
+  it("the preview starts at 0 when the playhead is under a second in", async () => {
+    const { container } = render(
+      <InterlaceEditor
+        contentTypeRegistry={makeRegistry()}
+        document={makePopulatedDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    await setPlayhead(container, 0.5);
+    fireEvent.click(screen.getByTestId("interlace-editor-open-preview"));
+    await screen.findByTestId("preview-modal");
+    expect(screen.queryByTestId("preview-modal-starts-at")).toBeNull();
+    expect(screen.queryByTestId("preview-modal-from-start")).toBeNull();
+  });
+
+  it("openPreview() follows the playhead; openPreview({ fromStart: true }) starts at 0", async () => {
+    const ref = createRef<InterlaceEditorHandle>();
+    const { container } = render(
+      <InterlaceEditor
+        ref={ref}
+        contentTypeRegistry={makeRegistry()}
+        document={makePopulatedDocument()}
+        onUpload={vi.fn(async () => "x")}
+        onSave={vi.fn()}
+      />,
+    );
+    await setPlayhead(container, 30);
+    act(() => {
+      expect(ref.current!.openPreview()).toBe(true);
+    });
+    expect(screen.getByTestId("preview-modal-starts-at")).toHaveTextContent(
+      "Starting at 0:29",
+    );
+    fireEvent.click(screen.getByTestId("preview-modal-close"));
+
+    act(() => {
+      expect(ref.current!.openPreview({ fromStart: true })).toBe(true);
+    });
+    expect(screen.getByTestId("preview-modal")).toBeInTheDocument();
+    expect(screen.queryByTestId("preview-modal-starts-at")).toBeNull();
   });
 });

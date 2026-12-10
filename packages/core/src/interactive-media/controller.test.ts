@@ -493,4 +493,47 @@ describe("InteractiveMediaController", () => {
     expect(finishedResult.denominator).toBe(200);
     expect(finishedResult.percentage).toBe(37.5);
   });
+
+  describe("previouslyCompletedIds", () => {
+    const blockingAt = (t: number): Hook => ({
+      type: "blocking",
+      timestamp: t,
+      placement: { x: 0, y: 0, width: 10, height: 10 },
+    });
+
+    it("does not snap back to blocking items completed in an earlier session", () => {
+      const item = createInstance({ id: "a", hook: blockingAt(5) });
+      const controller = new InteractiveMediaController([item], 30, {
+        previouslyCompletedIds: ["a"],
+      });
+      const seeks: number[] = [];
+      controller.on("requestSeek", (e) => seeks.push(e.timeInSeconds));
+      controller.tick(1, true);
+      controller.handleUserSeek(20);
+      expect(seeks).toEqual([]);
+      expect(controller.wasPreviouslyCompleted("a")).toBe(true);
+    });
+
+    it("still opens them when playback reaches them naturally", () => {
+      const item = createInstance({ id: "a", hook: blockingAt(5) });
+      const controller = new InteractiveMediaController([item], 30, {
+        previouslyCompletedIds: ["a"],
+      });
+      controller.tick(4.99, true);
+      controller.tick(5, true);
+      expect(item.getState()).toBe(ContentState.OPEN);
+    });
+
+    it("keeps snapping back for items not completed before", () => {
+      const item = createInstance({ id: "b", hook: blockingAt(5) });
+      const controller = new InteractiveMediaController([item], 30, {
+        previouslyCompletedIds: ["a"],
+      });
+      const seeks: number[] = [];
+      controller.on("requestSeek", (e) => seeks.push(e.timeInSeconds));
+      controller.tick(1, true);
+      controller.handleUserSeek(20);
+      expect(seeks).toEqual([5]);
+    });
+  });
 });

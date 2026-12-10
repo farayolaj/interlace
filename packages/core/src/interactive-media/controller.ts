@@ -32,6 +32,15 @@ export interface InteractiveMediaControllerEvents {
   };
 }
 
+export interface InteractiveMediaControllerOptions {
+  /**
+   * IDs of items the viewer completed in an earlier session (e.g. restored
+   * from the host's saved results). They start fresh, so they can be
+   * answered again, but seeking past them never snaps back.
+   */
+  previouslyCompletedIds?: Iterable<string>;
+}
+
 export interface RenderState {
   /** Content IDs that should have anchors visible */
   visibleAnchorIds: string[];
@@ -52,11 +61,17 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
   private lastTickTime: number = -1;
   private hasEnded: boolean = false;
   private videoEndsAt: number = 0;
+  private previouslyCompleted: Set<string>;
 
-  constructor(items: ContentInstance[], videoDuration: number) {
+  constructor(
+    items: ContentInstance[],
+    videoDuration: number,
+    options: InteractiveMediaControllerOptions = {},
+  ) {
     super();
     this.items = items;
     this.videoEndsAt = videoDuration;
+    this.previouslyCompleted = new Set(options.previouslyCompletedIds ?? []);
 
     // Validate hook overlaps at construction time
     const hooks = items.map((item) => item.getHook());
@@ -127,6 +142,14 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
    */
   setPosition(timeInSeconds: number): void {
     this.lastTickTime = Math.max(0, Math.min(timeInSeconds, this.videoEndsAt));
+  }
+
+  /**
+   * Whether the viewer completed this item in an earlier session (see
+   * `previouslyCompletedIds`). Players use it to let viewers skip it.
+   */
+  wasPreviouslyCompleted(contentId: string): boolean {
+    return this.previouslyCompleted.has(contentId);
   }
 
   /**
@@ -218,6 +241,9 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
         contentState === ContentState.SKIPPED
       ) {
         continue; // Completed, or skipped by the viewer (allowSkip)
+      }
+      if (this.previouslyCompleted.has(item.getId())) {
+        continue; // Done in an earlier session: free to seek past
       }
 
       const timestamp = hook.timestamp;

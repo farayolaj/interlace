@@ -15,6 +15,12 @@ export interface UseInteractiveMediaOptions {
   registry: ContentTypeRegistry;
   onRenderStateChange?: (state: RenderState) => void;
   onError?: (error: Error) => void;
+  /**
+   * IDs of items the viewer completed in an earlier session (from the
+   * host's saved results). They can be answered again, but seeking past
+   * them never snaps back, and blocking ones can be skipped.
+   */
+  previouslyCompletedIds?: string[];
 }
 
 /**
@@ -28,7 +34,11 @@ export function useInteractiveMedia(options: UseInteractiveMediaOptions) {
     registry,
     onRenderStateChange,
     onError,
+    previouslyCompletedIds,
   } = options;
+  // Keyed by value so a host passing a fresh array each render does not
+  // rebuild the controller (and lose playback state).
+  const previouslyCompletedKey = (previouslyCompletedIds ?? []).join("\u0000");
 
   const controllerRef = useRef<InteractiveMediaController | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -51,6 +61,11 @@ export function useInteractiveMedia(options: UseInteractiveMediaOptions) {
       const controller = new InteractiveMediaController(
         result.items,
         result.videoDuration,
+        {
+          previouslyCompletedIds: previouslyCompletedKey
+            ? previouslyCompletedKey.split("\u0000")
+            : [],
+        },
       );
       controllerRef.current = controller;
       // Expose the deserialized instances so consumers complete items
@@ -67,7 +82,7 @@ export function useInteractiveMedia(options: UseInteractiveMediaOptions) {
       setError(error);
       onError?.(error);
     }
-  }, [doc, registry, onError]);
+  }, [doc, registry, onError, previouslyCompletedKey]);
 
   // Set up adapter event listeners
   useEffect(() => {

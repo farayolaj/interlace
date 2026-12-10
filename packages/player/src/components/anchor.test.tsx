@@ -55,7 +55,10 @@ describe("Anchor", () => {
     );
 
     let button = screen.getByRole("button");
-    expect(button.style.backgroundColor).toBe(COLORS.surface);
+    // Closed: accent fill with a white border (visible on any frame).
+    expect(button.style.backgroundColor).toBe(COLORS.accent);
+    expect(button.style.border).toBe("2px solid rgb(255, 255, 255)");
+    expect(button).toHaveClass("interlace-anchor--pulse");
 
     rerender(
       <Anchor
@@ -67,7 +70,9 @@ describe("Anchor", () => {
     );
 
     button = screen.getByRole("button");
-    expect(button.style.backgroundColor).toBe(COLORS.accent);
+    // Opened: inverted to a white fill with accent text.
+    expect(button.style.backgroundColor).toBe(COLORS.surface);
+    expect(button.style.color).toBe(COLORS.accent);
   });
 
   it("ensures minimum 44px touch target", () => {
@@ -84,8 +89,47 @@ describe("Anchor", () => {
 
     const button = screen.getByRole("button", { name: "Small" });
 
-    // Check that minWidth and minHeight are set
-    expect(button).toHaveStyle("minWidth: 44px");
     expect(button).toHaveStyle("minHeight: 44px");
+  });
+
+  it("ignores the stored size: width is fixed between a min and a max", () => {
+    render(
+      <Anchor
+        id="sized"
+        title="Sized"
+        placement={{ x: 10, y: 20, width: 80, height: 60 }}
+      />,
+    );
+    const style =
+      screen.getByRole("button", { name: "Sized" }).getAttribute("style") ?? "";
+    expect(style).not.toContain("80%");
+    expect(style).not.toContain("60%");
+    expect(style).toContain("clamp(120px, 22%, 240px)");
+  });
+
+  it("clamps long titles to three lines", () => {
+    render(
+      <Anchor
+        id="long"
+        title="A long title"
+        placement={{ x: 0, y: 50, width: 1, height: 1 }}
+      />,
+    );
+    const text = screen.getByText("A long title");
+    expect(text).toHaveClass("interlace-anchor-text");
+  });
+
+  it("injects the shared styles on its own (hosts may compose their own player)", () => {
+    document.getElementById("interlace-styles")?.remove();
+    render(
+      <Anchor
+        id="c"
+        title="Click"
+        placement={{ x: 10, y: 10, width: 20, height: 20 }}
+      />,
+    );
+    expect(document.getElementById("interlace-styles")?.textContent).toContain(
+      "interlace-anchor-pulse",
+    );
   });
 });

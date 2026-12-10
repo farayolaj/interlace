@@ -40,6 +40,18 @@ export interface InteractiveVideoPlayerProps {
   showQualityControl?: boolean;
   /** Overrides for the player's UI strings. */
   strings?: Partial<InteractiveVideoPlayerStrings>;
+  /**
+   * IDs of items the viewer completed in an earlier session. They can be
+   * answered again, but seeking past them never snaps back and blocking
+   * ones show Skip.
+   */
+  previouslyCompletedIds?: string[];
+  /**
+   * Seconds to start playback from (e.g. the editor preview starting near
+   * the playhead). Applied once the video has metadata, as a programmatic
+   * seek, so earlier blocking content does not snap it back.
+   */
+  startAt?: number;
 }
 
 /**
@@ -59,6 +71,8 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
   className,
   showQualityControl = true,
   strings,
+  previouslyCompletedIds,
+  startAt,
 }) => {
   const [renderState, setRenderState] = useState<RenderState>({
     visibleAnchorIds: [],
@@ -85,7 +99,29 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     registry,
     onRenderStateChange: setRenderState,
     onError,
+    previouslyCompletedIds,
   });
+
+  // Start from `startAt` once: seeking through the adapter is programmatic,
+  // so the controller moves its baseline instead of snapping back.
+  const startedAtRef = useRef(false);
+  useEffect(() => {
+    if (!initialized || startedAtRef.current) return;
+    if (startAt === undefined || !(startAt > 0)) return;
+    // Adapters have no metadata event: wait for a known duration.
+    let frame = 0;
+    const trySeek = () => {
+      const duration = adapter.getDuration();
+      if (Number.isFinite(duration) && duration > 0) {
+        startedAtRef.current = true;
+        adapter.seek(Math.min(startAt, duration));
+        return;
+      }
+      frame = requestAnimationFrame(trySeek);
+    };
+    trySeek();
+    return () => cancelAnimationFrame(frame);
+  }, [initialized, adapter, startAt]);
 
   const handleAnchorClick = useCallback(
     (contentId: string) => {
@@ -241,6 +277,9 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
               completingId !== null && completingId === overlayContentId
             }
             completingScore={completingScore}
+            allowSkip={controller.wasPreviouslyCompleted(
+              activeItem.content.getId(),
+            )}
           />
         )}
       </div>

@@ -18,6 +18,14 @@ export type {
   Placement,
 } from "./hook/types";
 export { validateHookOverlaps } from "./hook/validation";
+export {
+  ANCHOR_DEFAULT_SIZE,
+  ANCHOR_MAX_LINES,
+  ANCHOR_SHADOW,
+  ANCHOR_WIDTH,
+  anchorBoxStyle,
+  anchorLookStyle,
+} from "./hook/anchor-size";
 export type {
   HookOverlapViolation,
   HookValidationOptions,
@@ -70,6 +78,7 @@ export type {
 export { InteractiveMediaController } from "./interactive-media/controller";
 export type {
   InteractiveMediaControllerEvents,
+  InteractiveMediaControllerOptions,
   RenderState,
 } from "./interactive-media/controller";
 
