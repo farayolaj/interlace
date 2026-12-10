@@ -12,6 +12,7 @@ import React, {
   useState,
 } from "react";
 import { COLORS, RADIUS, SHADOWS, SPACE, TYPE } from "../tokens";
+import { formatTime } from "../time-format";
 
 /**
  * Localized strings consumed by `KeyframeTimeline`. Extends the core
@@ -58,9 +59,9 @@ export interface KeyframeTimelineStrings extends Strings {
 
 export const DEFAULT_KEYFRAME_TIMELINE_STRINGS: KeyframeTimelineStrings = {
   ...DEFAULT_STRINGS,
-  addHookLabel: "Add hook",
+  addHookLabel: "Add interaction",
   addHookHint:
-    "Add a hook at the playhead. It pauses the video; change its type in Hook details.",
+    "Add an interaction at the playhead. Choose its content and whether it pauses the video in the interactions panel.",
   zoomInLabel: "Zoom timeline in",
   zoomOutLabel: "Zoom timeline out",
   zoomCaption: "Zoom",
@@ -69,12 +70,12 @@ export const DEFAULT_KEYFRAME_TIMELINE_STRINGS: KeyframeTimelineStrings = {
   pauseLabel: "Pause",
   playheadLabel: "Playhead",
   emptyLabel:
-    "No hooks yet. Move the playhead to where a hook should appear, then choose Blocking hook or Non-blocking hook.",
+    "No interactions yet. Move the playhead to where one should appear, then choose Add interaction.",
   rulerLabel: "Timeline ruler",
-  trackLabel: "Hook track",
+  trackLabel: "Interaction track",
   blockingKeyframeLabel: "blocking at",
   nonBlockingRangeLabel: "non-blocking from",
-  untitledLabel: "Untitled hook",
+  untitledLabel: "Untitled interaction",
   needsAttentionLabel: "needs attention",
 };
 
@@ -131,6 +132,8 @@ const TRACK_PADDING = 6; // 3px top + 3px bottom padding around the lanes
 const MAX_VISIBLE_LANES = 4; // beyond this the track scrolls vertically
 const MAX_TRACK_HEIGHT = MAX_VISIBLE_LANES * LANE_HEIGHT + TRACK_PADDING;
 const RULER_HEIGHT = 24;
+/** Lane above the ruler that holds the playhead's grip, clear of tick labels. */
+const PLAYHEAD_LANE_HEIGHT = 16;
 /** Width a tick label needs to the right of its line (px). */
 const TICK_LABEL_ROOM = 40; // px height of the ruler strip
 const KEYFRAME_SIZE_PX = 14; // visual diamond size
@@ -163,10 +166,7 @@ function tickInterval(zoom: number): number {
 }
 
 function formatTick(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`;
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return s === 0 ? `${m}m` : `${m}m ${s}s`;
+  return formatTime(seconds);
 }
 
 /** Rendered label width estimate (px), capped at the truncation width. */
@@ -778,7 +778,7 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
           overflowX: "auto",
           overflowY: "auto",
           position: "relative",
-          maxHeight: RULER_HEIGHT + MAX_TRACK_HEIGHT,
+          maxHeight: PLAYHEAD_LANE_HEIGHT + RULER_HEIGHT + MAX_TRACK_HEIGHT,
         }}
       >
         <div
@@ -786,6 +786,25 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
           data-testid="keyframe-timeline-strip"
           style={{ position: "relative", width: stripWidth, minWidth: "100%" }}
         >
+          {/* Playhead lane: the playhead's grip sits here, above the
+              ruler, so it never covers the tick labels. Clicking it seeks. */}
+          <div
+            aria-hidden="true"
+            data-testid="keyframe-timeline-playhead-lane"
+            onPointerDown={(e) => {
+              handleRulerSeek(e);
+              beginPlayheadDrag(e);
+            }}
+            style={{
+              position: "sticky",
+              top: 0,
+              zIndex: 2,
+              height: PLAYHEAD_LANE_HEIGHT,
+              backgroundColor: COLORS.surfaceRaised,
+              cursor: "pointer",
+              touchAction: "none",
+            }}
+          />
           {/* Ruler */}
           <div
             role="slider"
@@ -803,7 +822,7 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
             onKeyDown={handlePlayheadKeyDown}
             style={{
               position: "sticky",
-              top: 0,
+              top: PLAYHEAD_LANE_HEIGHT,
               zIndex: 2,
               height: RULER_HEIGHT,
               backgroundColor: COLORS.surfaceRaised,
@@ -1128,7 +1147,7 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
               aria-valuemin={0}
               aria-valuemax={Math.round(videoDuration)}
               aria-valuenow={Math.round(currentTime)}
-              aria-valuetext={`${currentTime.toFixed(1)}s`}
+              aria-valuetext={formatTime(currentTime)}
               tabIndex={0}
               data-testid="keyframe-timeline-playhead-handle"
               onPointerDown={beginPlayheadDrag}
@@ -1136,9 +1155,9 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
               style={{
                 position: "absolute",
                 left: -7,
-                top: 0,
+                top: 1,
                 width: 12,
-                height: 14,
+                height: PLAYHEAD_LANE_HEIGHT - 2,
                 backgroundColor: COLORS.accent,
                 borderRadius: "2px 2px 4px 4px",
                 cursor: "ew-resize",

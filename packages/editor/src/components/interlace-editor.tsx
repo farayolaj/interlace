@@ -29,8 +29,13 @@ import type { InteractiveMediaItem } from "../hooks/use-authoring-store";
 import { useAuthoringStore } from "../hooks/use-authoring-store";
 import { ContentTypeEditor } from "./content-type-editor";
 import { InspectorPanel } from "./inspector-panel";
+import {
+  InteractionsPanel,
+  type InteractionsPanelStrings,
+} from "./interactions-panel";
+import { formatTime } from "../time-format";
 import { KeyframeTimeline } from "./keyframe-timeline";
-import { PlacementEditor } from "./placement-editor";
+import { PlacementEditor, withFixedSize } from "./placement-editor";
 import type { PreviewModalStrings } from "./preview-modal";
 import { PreviewModal } from "./preview-modal";
 import type {
@@ -38,7 +43,7 @@ import type {
   VideoSourceInputStrings,
 } from "./video-source-input";
 import { VideoSourceInput } from "./video-source-input";
-import { Button, IssueList, SectionHeading, useInterlaceStyles } from "./ui";
+import { Button, SectionHeading, useInterlaceStyles } from "./ui";
 import { type MediaAttacher, useAttachMedia } from "./use-attach-media";
 import { type VideoAdapterFactory, useVideoAdapter } from "./use-video-adapter";
 
@@ -137,6 +142,11 @@ export interface EditorStrings extends CoreStrings {
    * falls back to `DEFAULT_PREVIEW_MODAL_STRINGS` in `PreviewModal`.
    */
   previewModal?: Partial<PreviewModalStrings>;
+  /**
+   * String overrides forwarded to the interactions list. Any field omitted
+   * falls back to `DEFAULT_INTERACTIONS_PANEL_STRINGS`.
+   */
+  interactions?: Partial<InteractionsPanelStrings>;
 }
 
 /**
@@ -153,12 +163,13 @@ export const DEFAULT_EDITOR_STRINGS: EditorStrings = {
   replaceVideoLabel: "Replace video",
   replaceCancelLabel: "Cancel replace",
   saveLabel: "Save",
-  // Adding hooks is explained by the timeline; this only covers selecting.
-  noItemSelectedLabel: "Select a hook on the timeline to edit it.",
+  // Adding interactions is explained by the timeline; this only covers selecting.
+  noItemSelectedLabel:
+    "Select an interaction on the timeline or in the list to edit it.",
   placementLabel: "Placement",
-  timelineHeading: "Hooks",
+  timelineHeading: "Timeline",
   addContentHeading: "Add content",
-  hookHeading: "Hook",
+  hookHeading: "Interaction",
   contentEditorHeading: "Content",
   editContentLabel: "Edit content",
   loadErrorTitle: "Could not load the document",
@@ -168,11 +179,11 @@ export const DEFAULT_EDITOR_STRINGS: EditorStrings = {
   savedLabel: "All changes saved",
   hooksNeedAttentionLabel: "{count} need attention",
   saveBlockedTitle: "Fix these before saving",
-  goToHookLabel: "Go to hook",
+  goToHookLabel: "Go to interaction",
   needsTitleIssue: "Add a title",
   needsContentTypeIssue: "Choose a content type",
-  untitledHookLabel: "Untitled hook",
-  noHookSelectedTitle: "No hook selected",
+  untitledHookLabel: "Untitled interaction",
+  noHookSelectedTitle: "No interaction selected",
 };
 
 /**
@@ -269,9 +280,8 @@ export interface InterlaceEditorProps {
    */
   showReplaceVideoButton?: boolean;
   /**
-   * In the wide layout, hides the side panel while no hook is selected so
-   * the video and timeline use the full width. Off by default (the panel
-   * explains how to select a hook).
+   * @deprecated The interactions list is always shown beside (or below)
+   * the video, so there is no empty side panel to hide. Ignored.
    */
   hideEmptyInspector?: boolean;
   /**
@@ -316,8 +326,12 @@ export interface InterlaceEditorProps {
 export interface InterlaceEditorHandle {
   /** Same as the Save button: validates, then calls `onSave`. */
   save(): boolean;
-  /** Same as the Preview button. */
-  openPreview(): boolean;
+  /**
+   * Same as the Preview button: starts one second before the playhead
+   * (the preview offers "Watch from start"). Pass `{ fromStart: true }`
+   * to start at the beginning.
+   */
+  openPreview(options?: { fromStart?: boolean }): boolean;
   /** Same as the "Replace video" button: reopens the source step. */
   replaceVideo(): boolean;
   /**
@@ -330,15 +344,43 @@ export interface InterlaceEditorHandle {
 const DEFAULT_PLACEMENT: Placement = { x: 50, y: 50, width: 20, height: 20 };
 
 /** Editor width (px) at which Hook details moves beside the video. */
-const WIDE_LAYOUT_MIN_WIDTH = 900;
+/**
+ * Content width (inside the editor's padding) at which the interactions list
+ * moves beside the pinned video. Low enough for an editor inside a host page
+ * with its own sidebar (about 880px at a 1440px window).
+ */
+const WIDE_LAYOUT_MIN_WIDTH = 720;
 
 /** Formats seconds as m:ss (or h:mm:ss). */
-function formatDuration(seconds: number): string {
-  const total = Math.max(0, Math.round(seconds));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = String(total % 60).padStart(2, "0");
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
+const formatDuration = formatTime;
+
+/** Preview starts this many seconds before the playhead. */
+const PREVIEW_LEAD_IN = 1;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Whether `title` is empty or the default for a type ("Quiz 3"). */
+function isDefaultTitle(title: string, typeLabel: string | undefined): boolean {
+  const trimmed = title.trim();
+  if (!trimmed) return true;
+  if (!typeLabel) return false;
+  return new RegExp(`^${escapeRegExp(typeLabel)} \\d+$`).test(trimmed);
+}
+
+/**
+ * The next default title for a type: its name plus one more than the
+ * highest number already used by interactions of that type ("Quiz 3").
+ */
+function nextDefaultTitle(typeLabel: string, existingTitles: string[]): string {
+  const pattern = new RegExp(`^${escapeRegExp(typeLabel)} (\\d+)$`);
+  let highest = 0;
+  for (const title of existingTitles) {
+    const match = pattern.exec(title.trim());
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+  return `${typeLabel} ${highest + 1}`;
 }
 
 function makeDefaultData(contentTypeId: string): unknown {
@@ -370,7 +412,8 @@ function makeHook(
   if (hookType === "blocking") {
     return {
       type: "blocking",
-      timestamp: Math.max(0, atTime),
+      // Whole seconds, like every other time in the editor.
+      timestamp: Math.max(0, Math.round(atTime)),
       placement: DEFAULT_PLACEMENT,
     };
   }
@@ -388,8 +431,8 @@ function makeHook(
   const end = Math.min(start + 10, Math.max(videoDuration, start + 1));
   return {
     type: "non-blocking",
-    start,
-    end,
+    start: Math.round(start),
+    end: Math.round(end),
     placement: DEFAULT_PLACEMENT,
     revealBehavior: "click",
   };
@@ -591,7 +634,8 @@ export const InterlaceEditor = forwardRef<
     createVideoAdapter,
     stickyHeader = false,
     showReplaceVideoButton = true,
-    hideEmptyInspector = false,
+    // Deprecated and ignored: the interactions list is always shown.
+    hideEmptyInspector: _hideEmptyInspector,
     headerActions,
     showSaveButton = true,
     showPreviewButton = true,
@@ -635,6 +679,8 @@ export const InterlaceEditor = forwardRef<
   const [loadVersion, setLoadVersion] = useState(0);
   const [replaceMode, setReplaceMode] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  /** Where the open preview starts (seconds). */
+  const [previewStartAt, setPreviewStartAt] = useState(0);
   /** Authoring-video playhead position in seconds (drives the timeline). */
   const [currentTime, setCurrentTime] = useState(0);
   /** Whether the authoring video is playing (the timeline follows it). */
@@ -786,6 +832,29 @@ export const InterlaceEditor = forwardRef<
         description: ct.getDescription?.(),
       })),
     [contentTypeRegistry],
+  );
+
+  const typeLabel = useCallback(
+    (typeId: string) =>
+      contentTypeOptions.find((option) => option.id === typeId)?.label ??
+      typeId,
+    [contentTypeOptions],
+  );
+
+  /** Default title for a new interaction of `typeId` ("Quiz 2"). */
+  const defaultTitleFor = useCallback(
+    (typeId: string, excludeId?: string) =>
+      nextDefaultTitle(
+        typeLabel(typeId),
+        state.items
+          .filter(
+            (item) =>
+              item.content.getContentTypeId() === typeId &&
+              item.content.getId() !== excludeId,
+          )
+          .map((item) => item.content.getTitle()),
+      ),
+    [typeLabel, state.items],
   );
 
   /**
@@ -1120,7 +1189,11 @@ export const InterlaceEditor = forwardRef<
 
   const handlePlacementChange = useCallback(
     (nextPlacement: Placement) =>
-      updateSelectedHook((hook) => ({ ...hook, placement: nextPlacement })),
+      updateSelectedHook((hook) => ({
+        ...hook,
+        // Anchors have a fixed size; only the position is authored.
+        placement: withFixedSize(nextPlacement),
+      })),
     [updateSelectedHook],
   );
 
@@ -1178,10 +1251,18 @@ export const InterlaceEditor = forwardRef<
       if (!contentType) return;
       const pending = pendingHooks.find((p) => p.id === selectedItemId);
       if (pending) {
-        const id = `hook-${nextIdRef.current++}`;
+        // Loaded documents already use hook-N ids, so skip any in use.
+        const taken = new Set(state.items.map((i) => i.content.getId()));
+        let id = `hook-${nextIdRef.current++}`;
+        while (taken.has(id)) id = `hook-${nextIdRef.current++}`;
+        // Untitled until a type is chosen; then "Quiz 1", "Quiz 2", … (the
+        // author can rename it from the list).
+        const title = pending.title.trim()
+          ? pending.title
+          : defaultTitleFor(typeId);
         const item = buildContentInstance(
           id,
-          pending.title,
+          title,
           contentType,
           pending.hook,
           makeDefaultData(contentType.getId()),
@@ -1196,9 +1277,17 @@ export const InterlaceEditor = forwardRef<
       );
       if (!current) return;
       if (current.content.getContentTypeId() === typeId) return;
+      // A default title follows the new type; one the author wrote stays.
+      const currentTitle = current.content.getTitle();
+      const title = isDefaultTitle(
+        currentTitle,
+        typeLabel(current.content.getContentTypeId()),
+      )
+        ? defaultTitleFor(typeId, current.content.getId())
+        : currentTitle;
       const rebuilt = buildContentInstance(
         current.content.getId(),
-        current.content.getTitle(),
+        title,
         contentType,
         current.hook,
         makeDefaultData(contentType.getId()),
@@ -1212,6 +1301,8 @@ export const InterlaceEditor = forwardRef<
       addItem,
       state.items,
       updateItem,
+      defaultTitleFor,
+      typeLabel,
     ],
   );
 
@@ -1304,7 +1395,13 @@ export const InterlaceEditor = forwardRef<
     setCurrentTime(t);
   }, []);
 
-  const handleOpenPreview = useCallback(() => {
+  const currentTimeRef = useRef(currentTime);
+  currentTimeRef.current = currentTime;
+  const handleOpenPreview = useCallback((options?: { fromStart?: boolean }) => {
+    const playhead = videoRef.current?.currentTime ?? currentTimeRef.current;
+    setPreviewStartAt(
+      options?.fromStart ? 0 : Math.max(0, playhead - PREVIEW_LEAD_IN),
+    );
     setPreviewOpen(true);
   }, []);
 
@@ -1444,8 +1541,6 @@ export const InterlaceEditor = forwardRef<
     // The header mounts once the video step is left.
   }, [stickyHeader, showSourceStep]);
 
-  /** The wide layout's side panel while no hook is selected. */
-  const showEmptyInspector = isWide && !hideEmptyInspector;
   useEffect(() => {
     const el = rootRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -1489,7 +1584,8 @@ export const InterlaceEditor = forwardRef<
     };
     return {
       save: whenAuthoring(handleSave),
-      openPreview: whenAuthoring(handleOpenPreview),
+      openPreview: (options?: { fromStart?: boolean }) =>
+        whenAuthoring(() => handleOpenPreview(options))(),
       replaceVideo: whenAuthoring(handleReplaceVideo),
       getCurrentTime: () =>
         showSourceStep ? null : (videoRef.current?.currentTime ?? null),
@@ -1618,6 +1714,7 @@ export const InterlaceEditor = forwardRef<
           <PlacementEditor
             placement={selectedHook.placement}
             onPlacementChange={handlePlacementChange}
+            label={selectedTitle?.trim() || strings.untitledHookLabel}
           />
         ) : null}
         {/* Hidden while placing a hook: the gear would cover its handles. */}
@@ -1634,7 +1731,7 @@ export const InterlaceEditor = forwardRef<
         // Only once there are hooks to select (the empty timeline explains
         // adding one), and not when the side panel already says it.
         hint={
-          selectedHook || state.items.length === 0 || showEmptyInspector
+          selectedHook || state.items.length === 0 || isWide
             ? undefined
             : strings.noItemSelectedLabel
         }
@@ -1663,97 +1760,86 @@ export const InterlaceEditor = forwardRef<
     </section>
   );
 
-  const hookSection =
-    selectedItemId && selectedHook ? (
-      <section
-        className="interlace-editor-hook"
-        data-testid="interlace-editor-hook"
-        aria-label={strings.hookHeading}
-        style={panelStyle}
-      >
-        <InspectorPanel
-          entry={{
-            id: selectedItemId,
-            title: selectedTitle ?? "",
-            hookType: selectedHook.type,
-            timestamp:
-              selectedHook.type === "blocking"
-                ? selectedHook.timestamp
-                : undefined,
-            allowSkip:
-              selectedHook.type === "blocking"
-                ? selectedHook.allowSkip === true
-                : undefined,
-            start:
-              selectedHook.type === "non-blocking"
-                ? selectedHook.start
-                : undefined,
-            end:
-              selectedHook.type === "non-blocking"
-                ? selectedHook.end
-                : undefined,
-            videoDuration: state.videoDuration || 0,
-            contentTypeId: selectedContentTypeId,
-            registeredTypes: registeredTypeIds,
-            contentTypeOptions,
-            issues: hookIssues.get(selectedItemId),
-          }}
-          onTitleChange={(title) =>
-            handleUpdateEntry(selectedItemId, { title })
-          }
-          onTimeChange={handleTimeChange}
-          onHookTypeChange={handleHookTypeChange}
-          onAllowSkipChange={handleAllowSkipChange}
-          onContentTypeSelect={handleContentTypeSelect}
-          placement={selectedHook.placement}
-          onPlacementChange={handlePlacementChange}
-          onDelete={() => handleDeleteEntry(selectedItemId)}
-        />
-        {/* Content editor: shown once the hook has a content type. A
-            newly created hook (pending) hides it until the type is
-            chosen in Hook details. */}
-        {selectedContentTypeId ? (
-          <div
-            style={{
-              marginTop: SPACE[4],
-              paddingTop: SPACE[4],
-              borderTop: `1px solid ${COLORS.border}`,
-            }}
-          >
-            <SectionHeading style={{ marginBottom: SPACE[3] }}>
-              {strings.contentEditorHeading}
-            </SectionHeading>
+  /** The edit form for the expanded (= selected) interaction. */
+  const renderInteractionBody = (id: string) =>
+    id === selectedItemId && selectedHook ? (
+      <InspectorPanel
+        embedded
+        entry={{
+          id,
+          title: selectedTitle ?? "",
+          hookType: selectedHook.type,
+          timestamp:
+            selectedHook.type === "blocking"
+              ? selectedHook.timestamp
+              : undefined,
+          allowSkip:
+            selectedHook.type === "blocking"
+              ? selectedHook.allowSkip === true
+              : undefined,
+          start:
+            selectedHook.type === "non-blocking"
+              ? selectedHook.start
+              : undefined,
+          end:
+            selectedHook.type === "non-blocking" ? selectedHook.end : undefined,
+          videoDuration: state.videoDuration || 0,
+          contentTypeId: selectedContentTypeId,
+          registeredTypes: registeredTypeIds,
+          contentTypeOptions,
+          issues: hookIssues.get(id),
+        }}
+        onTitleChange={(title) => handleUpdateEntry(id, { title })}
+        onTimeChange={handleTimeChange}
+        onHookTypeChange={handleHookTypeChange}
+        onAllowSkipChange={handleAllowSkipChange}
+        onContentTypeSelect={handleContentTypeSelect}
+        placement={selectedHook.placement}
+        onPlacementChange={handlePlacementChange}
+        onDelete={() => handleDeleteEntry(id)}
+        content={
+          selectedContentTypeId ? (
             <ContentTypeEditor
               contentTypeId={selectedContentTypeId}
               registry={contentTypeRegistry}
               data={selectedData}
               onChange={handleContentChange}
             />
-          </div>
-        ) : null}
-      </section>
-    ) : showEmptyInspector ? (
-      <section
-        className="interlace-editor-hook"
-        data-testid="interlace-editor-no-hook"
-        style={{
-          ...panelStyle,
-          display: "flex",
-          flexDirection: "column",
-          gap: SPACE[2],
-          justifyContent: "center",
-          alignItems: "center",
-          textAlign: "center",
-          minHeight: 200,
-          borderStyle: "dashed",
-        }}
-      >
-        <SectionHeading>{strings.noHookSelectedTitle}</SectionHeading>
-        <p className="interlace-hint" style={{ maxWidth: 280 }}>
-          {strings.noItemSelectedLabel}
-        </p>
-      </section>
+          ) : undefined
+        }
+      />
     ) : null;
+
+  const interactionsSection = (
+    <section
+      className="interlace-editor-hook"
+      data-testid="interlace-editor-hook"
+      aria-label={strings.hookHeading}
+      style={panelStyle}
+    >
+      <InteractionsPanel
+        entries={timelineEntries.map((entry) => ({
+          id: entry.id,
+          title: entry.title,
+          hookType: entry.hookType,
+          time:
+            (entry.hookType === "blocking" ? entry.timestamp : entry.start) ??
+            0,
+          end: entry.hookType === "non-blocking" ? entry.end : undefined,
+          issues: hookIssues.get(entry.id),
+        }))}
+        expandedId={selectedItemId}
+        onToggle={(id) => (id ? handleSelectEntry(id) : handleDeselect())}
+        onTitleChange={(id, title) => handleUpdateEntry(id, { title })}
+        renderBody={renderInteractionBody}
+        saveBlocked={saveAttempted}
+        strings={{
+          untitledLabel: strings.untitledHookLabel,
+          ...strings.interactions,
+        }}
+      />
+    </section>
+  );
 
   return (
     <div ref={rootRef} className={rootClassName} style={rootStyle}>
@@ -1808,7 +1894,7 @@ export const InterlaceEditor = forwardRef<
           {showPreviewButton ? (
             <Button
               variant="secondary"
-              onClick={handleOpenPreview}
+              onClick={() => handleOpenPreview()}
               data-testid="interlace-editor-open-preview"
             >
               {strings.previewLabel}
@@ -1826,48 +1912,6 @@ export const InterlaceEditor = forwardRef<
         </div>
       </header>
 
-      {saveAttempted && issueCount > 0 ? (
-        <div
-          style={{ marginBottom: SPACE[4] }}
-          data-testid="interlace-editor-save-issues"
-        >
-          <IssueList
-            title={strings.saveBlockedTitle}
-            issues={[...hookIssues.entries()].map(([id, issues]) => (
-              <span
-                key={id}
-                style={{
-                  display: "inline-flex",
-                  gap: SPACE[2],
-                  alignItems: "baseline",
-                  flexWrap: "wrap",
-                }}
-              >
-                <span>
-                  <strong>{hookLabel(id)}</strong>: {issues.join(", ")}
-                </span>
-                <button
-                  type="button"
-                  className="interlace-focusable"
-                  onClick={() => handleSelectEntry(id)}
-                  style={{
-                    padding: 0,
-                    border: "none",
-                    background: "none",
-                    color: "inherit",
-                    textDecoration: "underline",
-                    cursor: "pointer",
-                    font: "inherit",
-                  }}
-                >
-                  {strings.goToHookLabel}
-                </button>
-              </span>
-            ))}
-          />
-        </div>
-      ) : null}
-
       <PreviewModal
         isOpen={previewOpen}
         videoSrc={state.videoSrc}
@@ -1879,6 +1923,7 @@ export const InterlaceEditor = forwardRef<
         onClose={handleClosePreview}
         onError={onError}
         strings={strings.previewModal}
+        startAt={previewStartAt}
       />
 
       {isWide ? (
@@ -1886,9 +1931,7 @@ export const InterlaceEditor = forwardRef<
           data-testid="interlace-editor-layout-wide"
           style={{
             display: "grid",
-            gridTemplateColumns: hookSection
-              ? "minmax(0, 3fr) minmax(320px, 2fr)"
-              : "minmax(0, 1fr)",
+            gridTemplateColumns: "minmax(0, 3fr) minmax(320px, 2fr)",
             gap: SPACE[4],
             alignItems: "start",
           }}
@@ -1908,7 +1951,7 @@ export const InterlaceEditor = forwardRef<
             {videoSection}
             {timelineSection}
           </div>
-          {hookSection}
+          {interactionsSection}
         </div>
       ) : (
         <div style={{ display: "grid", gap: SPACE[4] }}>
@@ -1916,7 +1959,7 @@ export const InterlaceEditor = forwardRef<
             {videoSection}
           </div>
           {timelineSection}
-          {hookSection}
+          {interactionsSection}
         </div>
       )}
     </div>

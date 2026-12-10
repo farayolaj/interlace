@@ -1,4 +1,9 @@
-import { Placement } from "@interlacejs/core";
+import {
+  ANCHOR_DEFAULT_SIZE,
+  Placement,
+  anchorBoxStyle,
+  anchorLookStyle,
+} from "@interlacejs/core";
 import React, { useCallback, useEffect, useRef } from "react";
 import { COLORS, RADIUS, SHADOWS, SPACE } from "../tokens";
 import { useInterlaceStyles } from "./ui";
@@ -28,6 +33,24 @@ import { useInterlaceStyles } from "./ui";
 export interface PlacementEditorProps {
   placement: Placement;
   onPlacementChange: (placement: Placement) => void;
+  /**
+   * Text shown in the box. With a fixed-size box it previews the anchor
+   * students will see (same width, line clamp and position).
+   */
+  label?: string;
+  /**
+   * Shows the 8 resize handles and sizes the box from `placement`.
+   * Defaults to false: anchors have a fixed size and only move.
+   */
+  resizable?: boolean;
+}
+
+/** Placement with the fixed anchor size written into it. */
+export function withFixedSize(placement: Placement): Placement {
+  return placement.width === ANCHOR_DEFAULT_SIZE.width &&
+    placement.height === ANCHOR_DEFAULT_SIZE.height
+    ? placement
+    : { ...placement, ...ANCHOR_DEFAULT_SIZE };
 }
 
 /** Minimum rectangle size in percent of the frame, per axis. */
@@ -211,8 +234,35 @@ interface DragState {
 export const PlacementEditor: React.FC<PlacementEditorProps> = ({
   placement,
   onPlacementChange,
+  label,
+  resizable = false,
 }) => {
   const frameRef = useRef<HTMLDivElement | null>(null);
+  const rectRef = useRef<HTMLDivElement | null>(null);
+  const resizableRef = useRef(resizable);
+  resizableRef.current = resizable;
+
+  /**
+   * Fixed-size box: keep it inside the frame using its rendered size
+   * (its width scales with the video and its height with the label).
+   */
+  const clampFixed = useCallback((next: Placement): Placement => {
+    const frame = frameRef.current?.getBoundingClientRect();
+    const rect = rectRef.current;
+    const wPct =
+      frame && rect && frame.width > 0
+        ? (rect.offsetWidth / frame.width) * 100
+        : 0;
+    const hPct =
+      frame && rect && frame.height > 0
+        ? (rect.offsetHeight / frame.height) * 100
+        : 0;
+    return withFixedSize({
+      ...next,
+      x: clampValue(next.x, 0, Math.max(0, 100 - wPct)),
+      y: clampValue(next.y, 0, Math.max(0, 100 - hPct)),
+    });
+  }, []);
   const dragRef = useRef<DragState | null>(null);
   // Latest props, read from the native pointer listeners (which would
   // otherwise close over stale values).
@@ -269,7 +319,11 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
         } else {
           candidate = resizeCandidate(handle, start, px, py);
         }
-        onPlacementChangeRef.current(clampPlacement(candidate, intent));
+        onPlacementChangeRef.current(
+          resizableRef.current
+            ? clampPlacement(candidate, intent)
+            : clampFixed(candidate),
+        );
       };
 
       const cleanup = () => {
@@ -316,7 +370,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
       window.addEventListener("pointercancel", onUp);
       dragRef.current = { cleanup };
     },
-    [],
+    [clampFixed],
   );
 
   const handleKeyDown = useCallback(
@@ -341,9 +395,11 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
       }
       e.preventDefault();
       e.stopPropagation();
-      onPlacementChangeRef.current(clampPlacement(next, "move"));
+      onPlacementChangeRef.current(
+        resizableRef.current ? clampPlacement(next, "move") : clampFixed(next),
+      );
     },
-    [],
+    [clampFixed],
   );
 
   return (
@@ -358,52 +414,83 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
       }}
     >
       <div
+        ref={rectRef}
         tabIndex={0}
         role="application"
-        aria-label={`Placement: x ${placement.x.toFixed(0)}%, y ${placement.y.toFixed(0)}%, width ${placement.width.toFixed(0)}%, height ${placement.height.toFixed(0)}%. Arrow keys nudge.`}
+        aria-label={
+          resizable
+            ? `Placement: x ${placement.x.toFixed(0)}%, y ${placement.y.toFixed(0)}%, width ${placement.width.toFixed(0)}%, height ${placement.height.toFixed(0)}%. Arrow keys nudge.`
+            : `Position: x ${placement.x.toFixed(0)}%, y ${placement.y.toFixed(0)}%. Drag or use arrow keys to move.`
+        }
         data-testid="placement-editor-rect"
         onPointerDown={(e) => beginDrag(e, "move")}
         onKeyDown={handleKeyDown}
         style={{
           position: "absolute",
-          left: `${placement.x}%`,
-          top: `${placement.y}%`,
-          width: `${placement.width}%`,
-          height: `${placement.height}%`,
-          backgroundColor: COLORS.accentLight,
-          border: `2px solid ${COLORS.accent}`,
+          ...(resizable
+            ? {
+                left: `${placement.x}%`,
+                top: `${placement.y}%`,
+                width: `${placement.width}%`,
+                height: `${placement.height}%`,
+                backgroundColor: COLORS.accentLight,
+                border: `2px solid ${COLORS.accent}`,
+                boxShadow: SHADOWS.sm,
+              }
+            : {
+                ...anchorBoxStyle(placement),
+                // Same look as the player's anchor.
+                ...anchorLookStyle(),
+                minHeight: 44,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: `${SPACE[2]}px ${SPACE[3]}px`,
+                fontSize: 14,
+                fontWeight: 600,
+                lineHeight: 1.3,
+                userSelect: "none",
+              }),
           borderRadius: `${RADIUS.sm}`,
           boxSizing: "border-box",
           cursor: "move",
           pointerEvents: "auto",
           touchAction: "none",
           transition: "box-shadow 150ms ease",
-          boxShadow: SHADOWS.sm,
         }}
       >
-        {HANDLE_DEFS.map((handle) => (
-          <div
-            key={handle.id}
-            role="separator"
-            aria-label={handle.label}
-            aria-orientation="horizontal"
-            data-testid={`placement-editor-handle-${handle.id}`}
-            onPointerDown={(e) => beginDrag(e, handle.id)}
-            style={{
-              position: "absolute",
-              width: HANDLE_SIZE,
-              height: HANDLE_SIZE,
-              backgroundColor: COLORS.surface,
-              border: `2px solid ${COLORS.accent}`,
-              borderRadius: `${RADIUS.sm}`,
-              boxSizing: "border-box",
-              cursor: handle.cursor,
-              pointerEvents: "auto",
-              touchAction: "none",
-              ...handle.style,
-            }}
-          />
-        ))}
+        {!resizable && label ? (
+          <span
+            className="interlace-anchor-text"
+            style={{ pointerEvents: "none" }}
+          >
+            {label}
+          </span>
+        ) : null}
+        {resizable &&
+          HANDLE_DEFS.map((handle) => (
+            <div
+              key={handle.id}
+              role="separator"
+              aria-label={handle.label}
+              aria-orientation="horizontal"
+              data-testid={`placement-editor-handle-${handle.id}`}
+              onPointerDown={(e) => beginDrag(e, handle.id)}
+              style={{
+                position: "absolute",
+                width: HANDLE_SIZE,
+                height: HANDLE_SIZE,
+                backgroundColor: COLORS.surface,
+                border: `2px solid ${COLORS.accent}`,
+                borderRadius: `${RADIUS.sm}`,
+                boxSizing: "border-box",
+                cursor: handle.cursor,
+                pointerEvents: "auto",
+                touchAction: "none",
+                ...handle.style,
+              }}
+            />
+          ))}
       </div>
     </div>
   );
@@ -412,6 +499,8 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
 export interface PlacementInputsProps {
   placement: Placement;
   onPlacementChange: (placement: Placement) => void;
+  /** Also shows Width and Height. Defaults to false (fixed-size anchors). */
+  showSize?: boolean;
 }
 
 /**
@@ -429,6 +518,7 @@ export interface PlacementInputsProps {
 export const PlacementInputs: React.FC<PlacementInputsProps> = ({
   placement,
   onPlacementChange,
+  showSize = false,
 }) => {
   useInterlaceStyles();
   // Latest props, read from the native event handlers (which would
@@ -437,11 +527,21 @@ export const PlacementInputs: React.FC<PlacementInputsProps> = ({
   placementRef.current = placement;
   const onChangeRef = useRef(onPlacementChange);
   onChangeRef.current = onPlacementChange;
+  const showSizeRef = useRef(showSize);
+  showSizeRef.current = showSize;
 
   const commit = useCallback(
     (partial: Partial<Placement>, intent: DragIntent) => {
+      const next = { ...placementRef.current, ...partial };
       onChangeRef.current(
-        clampPlacement({ ...placementRef.current, ...partial }, intent),
+        showSizeRef.current
+          ? clampPlacement(next, intent)
+          : // Fixed size: the player keeps the anchor inside the video.
+            withFixedSize({
+              ...next,
+              x: clampValue(next.x, 0, 100),
+              y: clampValue(next.y, 0, 100),
+            }),
       );
     },
     [],
@@ -488,29 +588,31 @@ export const PlacementInputs: React.FC<PlacementInputsProps> = ({
         gap: SPACE[2],
       }}
     >
-      {fields.map((field) => (
-        <label key={field.key} className="interlace-field">
-          <span className="interlace-label" style={{ fontWeight: 500 }}>
-            {field.label}
-          </span>
-          <input
-            type="number"
-            className="interlace-input"
-            inputMode="decimal"
-            min={field.intent === "resize" ? 1 : 0}
-            max={100}
-            step={0.5}
-            data-testid={field.testId}
-            value={placement[field.key].toFixed(1)}
-            onChange={(e) =>
-              commit(
-                { [field.key]: parseFloat(e.target.value) || 0 },
-                field.intent,
-              )
-            }
-          />
-        </label>
-      ))}
+      {fields
+        .filter((field) => showSize || field.intent === "move")
+        .map((field) => (
+          <label key={field.key} className="interlace-field">
+            <span className="interlace-label" style={{ fontWeight: 500 }}>
+              {field.label}
+            </span>
+            <input
+              type="number"
+              className="interlace-input"
+              inputMode="decimal"
+              min={field.intent === "resize" ? 1 : 0}
+              max={100}
+              step={0.5}
+              data-testid={field.testId}
+              value={placement[field.key].toFixed(1)}
+              onChange={(e) =>
+                commit(
+                  { [field.key]: parseFloat(e.target.value) || 0 },
+                  field.intent,
+                )
+              }
+            />
+          </label>
+        ))}
     </div>
   );
 };

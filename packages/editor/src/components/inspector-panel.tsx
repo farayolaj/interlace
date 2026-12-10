@@ -3,7 +3,8 @@ import {
   type Placement,
   type Strings,
 } from "@interlacejs/core";
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import { formatTime, parseTime } from "../time-format";
 import { COLORS, RADIUS, SPACE, TYPE } from "../tokens";
 import {
   type ContentTypeOption,
@@ -24,28 +25,41 @@ import {
  * editor surface.
  */
 export interface InspectorPanelStrings extends Strings {
-  /** Heading for the panel. */
+  /** Heading for the panel (hidden when the panel sits inside a list row). */
   inspectorHeading: string;
   /** Label above the title input. */
   titleLabel: string;
   /** Label for the delete button. */
   deleteLabel: string;
-  /** Label for the read-only hook-type row. */
+  /** Label for the blocking / non-blocking choice. */
   hookTypeLabel: string;
-  /** Rendered value for a blocking hook's type row. */
+  /** Rendered value for a blocking interaction's type row. */
   blockingTypeLabel: string;
-  /** Rendered value for a non-blocking hook's type row. */
+  /** Rendered value for a non-blocking interaction's type row. */
   nonBlockingTypeLabel: string;
-  /** Label above the blocking hook's timestamp input. */
+  /** Label above a blocking interaction's time input. */
   timestampLabel: string;
-  /** Label above a non-blocking hook's start input. */
+  /** Label above a non-blocking interaction's start input. */
   startLabel: string;
-  /** Label above a non-blocking hook's end input. */
+  /**
+   * Label above a non-blocking interaction's end input.
+   *
+   * @deprecated Non-blocking interactions are edited by duration
+   * (`durationLabel`). Retained for hosts passing it.
+   */
   endLabel: string;
-  /** Label above the placement inputs. */
+  /** Label above a non-blocking interaction's duration input. */
+  durationLabel: string;
+  /** Help text under the time inputs. */
+  timeHint: string;
+  /** Shown under a time input holding text that is not a time. */
+  invalidTimeLabel: string;
+  /** Label above the position inputs. */
   placementLabel: string;
   /** Label above the content type row. */
   contentTypeLabel: string;
+  /** Heading above the content editor. */
+  contentLabel: string;
   /** Placeholder for the title input. */
   titlePlaceholder: string;
   /** Help text under the title input. */
@@ -54,21 +68,23 @@ export interface InspectorPanelStrings extends Strings {
   blockingTypeDescription: string;
   /** Description of the non-blocking type, shown in the type switch. */
   nonBlockingTypeDescription: string;
-  /** Help text under the position & size inputs. */
+  /** Help text under the position inputs. */
   placementHint: string;
-  /** Button that reveals the content type choices for a typed hook. */
+  /** Summary of the collapsed section holding time and position. */
+  advancedLabel: string;
+  /** Button that reveals the content type choices for a typed interaction. */
   changeContentTypeLabel: string;
-  /** Warning shown while changing an existing hook's content type. */
+  /** Warning shown while changing an existing interaction's content type. */
   changeContentTypeWarning: string;
   /** Button that cancels changing the content type. */
   cancelChangeContentTypeLabel: string;
-  /** Heading for the list of problems with this hook. */
+  /** Heading for the list of problems with this interaction. */
   issuesHeading: string;
-  /** Label above a blocking hook's skip setting. */
+  /** Label above a blocking interaction's skip setting. */
   allowSkipLabel: string;
-  /** Choice that lets viewers skip a blocking hook. */
+  /** Choice that lets viewers skip a blocking interaction. */
   allowSkipOnLabel: string;
-  /** Choice that makes viewers complete a blocking hook (the default). */
+  /** Choice that makes viewers complete a blocking interaction (the default). */
   allowSkipOffLabel: string;
   /** Help text while skipping is allowed. */
   allowSkipOnHint: string;
@@ -78,27 +94,32 @@ export interface InspectorPanelStrings extends Strings {
 
 export const DEFAULT_INSPECTOR_PANEL_STRINGS: InspectorPanelStrings = {
   ...DEFAULT_STRINGS,
-  inspectorHeading: "Hook details",
+  inspectorHeading: "Interaction details",
   titleLabel: "Title",
-  deleteLabel: "Delete",
-  hookTypeLabel: "Type",
+  deleteLabel: "Delete interaction",
+  hookTypeLabel: "Behaviour",
   blockingTypeLabel: "Blocking",
   nonBlockingTypeLabel: "Non-blocking",
-  timestampLabel: "Pauses at (seconds)",
-  startLabel: "Starts at (seconds)",
-  endLabel: "Ends at (seconds)",
-  placementLabel: "Position & size (%)",
+  timestampLabel: "Pauses at",
+  startLabel: "Starts at",
+  endLabel: "Ends at",
+  durationLabel: "Duration",
+  timeHint: "Minutes and seconds, e.g. 3:05.",
+  invalidTimeLabel: "Use minutes and seconds, e.g. 3:05",
+  placementLabel: "Position (%)",
   contentTypeLabel: "Content type",
+  contentLabel: "Content",
   titlePlaceholder: "e.g. Check your understanding",
   titleHint: "Students see this above the content.",
   blockingTypeDescription: "Pauses the video until answered",
   nonBlockingTypeDescription: "Floats over the video for a time range",
   placementHint: "Drag the box on the video, or type exact values.",
+  advancedLabel: "Advanced",
   changeContentTypeLabel: "Change type",
   changeContentTypeWarning:
-    "Choosing a different type clears this hook's content.",
+    "Choosing a different type clears this interaction's content.",
   cancelChangeContentTypeLabel: "Keep current type",
-  issuesHeading: "This hook needs attention",
+  issuesHeading: "This interaction needs attention",
   allowSkipLabel: "Skip",
   allowSkipOnLabel: "Allow",
   allowSkipOffLabel: "Don't allow",
@@ -110,26 +131,26 @@ export interface InspectorPanelEntry {
   id: string;
   title: string;
   hookType: "blocking" | "non-blocking";
-  /** Anchor time for a blocking hook (seconds). */
+  /** Anchor time for a blocking interaction (seconds). */
   timestamp?: number;
-  /** Whether viewers may skip a blocking hook. */
+  /** Whether viewers may skip a blocking interaction. */
   allowSkip?: boolean;
-  /** Range start for a non-blocking hook (seconds). */
+  /** Range start for a non-blocking interaction (seconds). */
   start?: number;
-  /** Range end for a non-blocking hook (seconds). */
+  /** Range end for a non-blocking interaction (seconds). */
   end?: number;
   /** Total video duration (bounds for the time inputs). */
   videoDuration: number;
   /**
-   * The hook's resolved content type id, or `null` while the hook is
+   * The interaction's resolved content type id, or `null` while it is
    * pending (newly created, content type not yet chosen).
    */
   contentTypeId: string | null;
-  /** Registered content type ids (drives the picker for pending hooks). */
+  /** Registered content type ids (drives the picker for pending interactions). */
   registeredTypes: string[];
   /** Readable names/descriptions for the picker; ids are used when omitted. */
   contentTypeOptions?: ContentTypeOption[];
-  /** Problems to fix before this hook can be saved. */
+  /** Problems to fix before this interaction can be saved. */
   issues?: string[];
 }
 
@@ -141,7 +162,7 @@ export interface InspectorPanelProps {
     start?: number;
     end?: number;
   }) => void;
-  /** Called when a pending hook's content type is chosen (materializes it). */
+  /** Called when a pending interaction's content type is chosen (materializes it). */
   onContentTypeSelect: (contentTypeId: string) => void;
   placement?: Placement;
   onPlacementChange?: (placement: Placement) => void;
@@ -152,24 +173,102 @@ export interface InspectorPanelProps {
    */
   onHookTypeChange?: (hookType: "blocking" | "non-blocking") => void;
   /**
-   * Turns skipping on or off for a blocking hook. When omitted the skip
-   * setting is not shown.
+   * Turns skipping on or off for a blocking interaction. When omitted the
+   * skip setting is not shown.
    */
   onAllowSkipChange?: (allowSkip: boolean) => void;
+  /**
+   * The content editor, rendered right after the content type (the
+   * editor passes its `ContentTypeEditor`). Omit while there is no type.
+   */
+  content?: React.ReactNode;
+  /**
+   * Hides the heading and the title input, for hosts that show the title
+   * elsewhere (the interactions list shows it in each row's heading).
+   */
+  embedded?: boolean;
   strings?: Partial<InspectorPanelStrings>;
 }
 
 /**
- * InspectorPanel - the "Hook details" panel for the currently selected
- * hook. Shows the title input, the read-only hook type, editable
- * time/timespan inputs, the manual placement inputs, the content type
- * (a picker for pending hooks; read-only for hooks that already have
- * one — switching an existing hook's type would discard its authored
- * data), and the delete action.
- *
- * The content *editing* surface itself lives in the inline
- * `ContentTypeEditor`, rendered by `InterlaceEditor` directly under
- * this panel when the hook has a content type.
+ * A mm:ss time input. Edits are kept as text while typing and committed
+ * on blur or Enter (whole seconds); text that is not a time is flagged
+ * and reverts on blur.
+ */
+function TimeInput({
+  id,
+  describedBy,
+  testId,
+  value,
+  max,
+  invalidLabel,
+  onCommit,
+}: {
+  id: string;
+  describedBy: string | undefined;
+  testId: string;
+  value: number;
+  max?: number;
+  invalidLabel: string;
+  onCommit: (seconds: number) => void;
+}) {
+  const formatted = formatTime(value);
+  const [draft, setDraft] = useState<string | null>(null);
+  // A new value from outside (timeline drag, clamping) replaces the draft.
+  useEffect(() => setDraft(null), [formatted]);
+  const text = draft ?? formatted;
+  const parsed = parseTime(text);
+  const invalid = draft !== null && parsed === null;
+  const commit = () => {
+    if (draft === null) return;
+    if (parsed !== null) {
+      onCommit(max !== undefined && max > 0 ? Math.min(parsed, max) : parsed);
+    }
+    setDraft(null);
+  };
+  return (
+    <>
+      <input
+        id={id}
+        type="text"
+        className="interlace-input"
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder="0:00"
+        aria-describedby={describedBy}
+        aria-invalid={invalid || undefined}
+        data-testid={testId}
+        value={text}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            setDraft(null);
+          }
+        }}
+      />
+      {invalid ? (
+        <span
+          className="interlace-hint"
+          role="alert"
+          style={{ color: COLORS.errorText }}
+        >
+          {invalidLabel}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * InspectorPanel - the edit form for one interaction, in the order an
+ * author fills it in: content type → content → blocking / non-blocking
+ * (and the skip setting for blocking) → a collapsed "Advanced" section
+ * with the time and position. The title is edited in the interactions
+ * list's row heading when `embedded`; standalone hosts get a title input.
  */
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   entry,
@@ -181,25 +280,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDelete,
   onHookTypeChange,
   onAllowSkipChange,
+  content,
+  embedded = false,
   strings: stringsOverride,
 }) => {
   useInterlaceStyles();
   const [changingType, setChangingType] = useState(false);
   const strings = { ...DEFAULT_INSPECTOR_PANEL_STRINGS, ...stringsOverride };
-  // Latest props for the handlers (stable callbacks, render-time sync —
-  // the PlacementEditor pattern).
-  const onChangeRef = useRef(onTitleChange);
-  onChangeRef.current = onTitleChange;
   const onDeleteRef = useRef(onDelete);
   onDeleteRef.current = onDelete;
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
-      // Delete via keyboard, mirroring the button affordance. The
-      // inputs handle their own keys; this only fires when the panel
-      // (not an input) has focus.
+      // Delete via keyboard, mirroring the button affordance. Only when
+      // the panel itself (not a field or a content editor) has focus.
       if (e.key === "Delete" || e.key === "Backspace") {
-        if ((e.target as HTMLElement).tagName === "INPUT") return;
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onDeleteRef.current();
       }
@@ -208,41 +304,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   );
 
   const isBlocking = entry.hookType === "blocking";
+  // One hint below both range inputs (Starts at, Duration).
+  const rangeHintId = useId();
   const issues = entry.issues ?? [];
   const showPicker = entry.contentTypeId === null || changingType;
   const selectedOption = entry.contentTypeOptions?.find(
     (option) => option.id === entry.contentTypeId,
   );
-  const timeInput = (
-    testId: string,
-    value: number | undefined,
-    key: "timestamp" | "start" | "end",
-  ) =>
-    function TimeInput({
-      id,
-      describedBy,
-    }: {
-      id: string;
-      describedBy: string | undefined;
-    }) {
-      return (
-        <input
-          id={id}
-          type="number"
-          className="interlace-input"
-          inputMode="decimal"
-          min={0}
-          max={entry.videoDuration || undefined}
-          step={0.1}
-          aria-describedby={describedBy}
-          data-testid={testId}
-          value={(value ?? 0).toFixed(1)}
-          onChange={(e) =>
-            onTimeChange({ [key]: parseFloat(e.target.value) || 0 })
-          }
-        />
-      );
-    };
+  const start = entry.start ?? 0;
+  const end = entry.end ?? start;
+  const duration = Math.max(0, end - start);
+  const maxTime = entry.videoDuration || undefined;
 
   return (
     <div
@@ -258,43 +330,109 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         outline: "none",
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: SPACE[2],
-        }}
-      >
+      {!embedded ? (
         <SectionHeading>{strings.inspectorHeading}</SectionHeading>
-        <Button
-          variant="danger"
-          onClick={onDelete}
-          data-testid="inspector-panel-delete"
-        >
-          {strings.deleteLabel}
-        </Button>
-      </div>
+      ) : null}
 
       {issues.length > 0 ? (
         <IssueList title={strings.issuesHeading} issues={issues} />
       ) : null}
 
-      <Field label={strings.titleLabel} hint={strings.titleHint}>
-        {({ id, describedBy }) => (
-          <input
-            id={id}
-            type="text"
-            className="interlace-input"
-            data-testid="inspector-panel-title"
-            value={entry.title}
-            placeholder={strings.titlePlaceholder}
-            aria-describedby={describedBy}
-            onChange={(e) => onTitleChange(e.target.value)}
-          />
-        )}
-      </Field>
+      {!embedded ? (
+        <Field label={strings.titleLabel} hint={strings.titleHint}>
+          {({ id, describedBy }) => (
+            <input
+              id={id}
+              type="text"
+              className="interlace-input"
+              data-testid="inspector-panel-title"
+              value={entry.title}
+              placeholder={strings.titlePlaceholder}
+              aria-describedby={describedBy}
+              onChange={(e) => onTitleChange(e.target.value)}
+            />
+          )}
+        </Field>
+      ) : null}
 
+      {/* 1. Content type */}
+      <div className="interlace-field">
+        <span className="interlace-label">{strings.contentTypeLabel}</span>
+        {showPicker ? (
+          <>
+            {changingType ? (
+              <p
+                className="interlace-hint"
+                style={{ color: COLORS.warningText }}
+              >
+                {strings.changeContentTypeWarning}
+              </p>
+            ) : null}
+            <ContentTypePicker
+              registeredTypes={entry.registeredTypes}
+              options={entry.contentTypeOptions}
+              selectedType={entry.contentTypeId ?? null}
+              label={strings.contentTypeLabel}
+              onSelect={(typeId) => {
+                setChangingType(false);
+                if (typeId !== entry.contentTypeId) onContentTypeSelect(typeId);
+              }}
+            />
+            {changingType ? (
+              <div>
+                <Button variant="ghost" onClick={() => setChangingType(false)}>
+                  {strings.cancelChangeContentTypeLabel}
+                </Button>
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: SPACE[2],
+              padding: `${SPACE[2]}px ${SPACE[3]}px`,
+              border: `1px solid ${COLORS.border}`,
+              borderRadius: RADIUS.md,
+              background: COLORS.surface,
+            }}
+          >
+            <span style={{ display: "grid", gap: 2 }}>
+              <strong data-testid="inspector-panel-content-type">
+                {selectedOption?.label ?? entry.contentTypeId}
+              </strong>
+              {selectedOption?.description ? (
+                <span style={{ color: COLORS.textMuted }}>
+                  {selectedOption.description}
+                </span>
+              ) : null}
+            </span>
+            <Button
+              variant="ghost"
+              onClick={() => setChangingType(true)}
+              data-testid="inspector-panel-change-type"
+            >
+              {strings.changeContentTypeLabel}
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {/* 2. Content */}
+      {content && !showPicker ? (
+        <div
+          className="interlace-field"
+          data-testid="inspector-panel-content"
+          style={{ gap: SPACE[2] }}
+        >
+          <span className="interlace-label">{strings.contentLabel}</span>
+          {content}
+        </div>
+      ) : null}
+
+      {/* 3. Blocking / non-blocking, and skip for blocking */}
       <div className="interlace-field">
         <span className="interlace-label" id={`${entry.id}-type-label`}>
           {strings.hookTypeLabel}
@@ -409,110 +547,123 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       ) : null}
 
-      <div
+      {/* 4. Advanced: time and position */}
+      <details
+        className="inspector-panel-advanced"
+        data-testid="inspector-panel-advanced"
         style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
-          gap: SPACE[3],
+          border: `1px solid ${COLORS.border}`,
+          borderRadius: RADIUS.md,
+          padding: `${SPACE[2]}px ${SPACE[3]}px`,
+          background: COLORS.surface,
         }}
       >
-        {isBlocking ? (
-          <Field label={strings.timestampLabel}>
-            {timeInput(
-              "inspector-panel-timestamp",
-              entry.timestamp,
-              "timestamp",
-            )}
-          </Field>
-        ) : (
-          <>
-            <Field label={strings.startLabel}>
-              {timeInput("inspector-panel-start", entry.start, "start")}
-            </Field>
-            <Field label={strings.endLabel}>
-              {timeInput("inspector-panel-end", entry.end, "end")}
-            </Field>
-          </>
-        )}
-      </div>
-
-      {placement && onPlacementChange ? (
-        <div
-          className="interlace-field"
-          role="group"
-          aria-label={strings.placementLabel}
+        <summary
+          className="interlace-label interlace-focusable"
+          data-testid="inspector-panel-advanced-toggle"
+          style={{ cursor: "pointer", padding: `${SPACE[1]}px 0` }}
         >
-          <span className="interlace-label">{strings.placementLabel}</span>
-          <PlacementInputs
-            placement={placement}
-            onPlacementChange={onPlacementChange}
-          />
-          <p className="interlace-hint">{strings.placementHint}</p>
-        </div>
-      ) : null}
-
-      <div className="interlace-field">
-        <span className="interlace-label">{strings.contentTypeLabel}</span>
-        {showPicker ? (
-          <>
-            {changingType ? (
-              <p
-                className="interlace-hint"
-                style={{ color: COLORS.warningText }}
-              >
-                {strings.changeContentTypeWarning}
-              </p>
-            ) : null}
-            <ContentTypePicker
-              registeredTypes={entry.registeredTypes}
-              options={entry.contentTypeOptions}
-              selectedType={entry.contentTypeId ?? null}
-              label={strings.contentTypeLabel}
-              onSelect={(typeId) => {
-                setChangingType(false);
-                if (typeId !== entry.contentTypeId) onContentTypeSelect(typeId);
-              }}
-            />
-            {changingType ? (
-              <div>
-                <Button variant="ghost" onClick={() => setChangingType(false)}>
-                  {strings.cancelChangeContentTypeLabel}
-                </Button>
-              </div>
-            ) : null}
-          </>
-        ) : (
+          {strings.advancedLabel}
+        </summary>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: SPACE[3],
+            paddingTop: SPACE[3],
+          }}
+        >
           <div
             style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: SPACE[2],
-              padding: `${SPACE[2]}px ${SPACE[3]}px`,
-              border: `1px solid ${COLORS.border}`,
-              borderRadius: RADIUS.md,
-              background: COLORS.surface,
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))",
+              gap: SPACE[3],
             }}
           >
-            <span style={{ display: "grid", gap: 2 }}>
-              <strong data-testid="inspector-panel-content-type">
-                {selectedOption?.label ?? entry.contentTypeId}
-              </strong>
-              {selectedOption?.description ? (
-                <span style={{ color: COLORS.textMuted }}>
-                  {selectedOption.description}
-                </span>
-              ) : null}
-            </span>
-            <Button
-              variant="ghost"
-              onClick={() => setChangingType(true)}
-              data-testid="inspector-panel-change-type"
-            >
-              {strings.changeContentTypeLabel}
-            </Button>
+            {isBlocking ? (
+              <Field label={strings.timestampLabel} hint={strings.timeHint}>
+                {({ id, describedBy }) => (
+                  <TimeInput
+                    id={id}
+                    describedBy={describedBy}
+                    testId="inspector-panel-timestamp"
+                    value={entry.timestamp ?? 0}
+                    max={maxTime}
+                    invalidLabel={strings.invalidTimeLabel}
+                    onCommit={(timestamp) => onTimeChange({ timestamp })}
+                  />
+                )}
+              </Field>
+            ) : (
+              <>
+                <Field label={strings.startLabel}>
+                  {({ id }) => (
+                    <TimeInput
+                      id={id}
+                      describedBy={rangeHintId}
+                      testId="inspector-panel-start"
+                      value={start}
+                      max={maxTime}
+                      invalidLabel={strings.invalidTimeLabel}
+                      // Moving the start keeps the duration.
+                      onCommit={(next) =>
+                        onTimeChange({ start: next, end: next + duration })
+                      }
+                    />
+                  )}
+                </Field>
+                <Field label={strings.durationLabel}>
+                  {({ id }) => (
+                    <TimeInput
+                      id={id}
+                      describedBy={rangeHintId}
+                      testId="inspector-panel-duration"
+                      value={duration}
+                      max={maxTime}
+                      invalidLabel={strings.invalidTimeLabel}
+                      onCommit={(next) =>
+                        onTimeChange({ start, end: start + Math.max(1, next) })
+                      }
+                    />
+                  )}
+                </Field>
+                <p
+                  id={rangeHintId}
+                  className="interlace-hint"
+                  data-testid="inspector-panel-range-hint"
+                  style={{ gridColumn: "1 / -1", margin: 0 }}
+                >
+                  {strings.timeHint}
+                </p>
+              </>
+            )}
           </div>
-        )}
+
+          {placement && onPlacementChange ? (
+            <div
+              className="interlace-field"
+              role="group"
+              aria-label={strings.placementLabel}
+            >
+              <span className="interlace-label">{strings.placementLabel}</span>
+              <PlacementInputs
+                placement={placement}
+                onPlacementChange={onPlacementChange}
+              />
+              <p className="interlace-hint">{strings.placementHint}</p>
+            </div>
+          ) : null}
+        </div>
+      </details>
+
+      <div>
+        <Button
+          variant="danger"
+          onClick={onDelete}
+          data-testid="inspector-panel-delete"
+        >
+          {strings.deleteLabel}
+        </Button>
       </div>
     </div>
   );

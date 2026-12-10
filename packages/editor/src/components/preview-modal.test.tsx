@@ -349,4 +349,112 @@ describe("PreviewModal", () => {
     expect(created).toHaveLength(1);
     expect(created[0]!.destroy).toHaveBeenCalledTimes(1);
   });
+
+  describe("startAt", () => {
+    it("shows no start time or Watch from start without startAt", () => {
+      render(
+        <PreviewModal
+          isOpen
+          videoSrc={VIDEO_SRC}
+          document={makeDocument()}
+          contentTypeRegistry={makeRegistry()}
+          onClose={vi.fn()}
+          startAt={0}
+        />,
+      );
+      expect(screen.queryByTestId("preview-modal-starts-at")).toBeNull();
+      expect(screen.queryByTestId("preview-modal-from-start")).toBeNull();
+    });
+
+    it("shows where it starts and offers Watch from start", () => {
+      render(
+        <PreviewModal
+          isOpen
+          videoSrc={VIDEO_SRC}
+          document={makeDocument()}
+          contentTypeRegistry={makeRegistry()}
+          onClose={vi.fn()}
+          startAt={65}
+        />,
+      );
+      expect(screen.getByTestId("preview-modal-starts-at")).toHaveTextContent(
+        "Starting at 1:05",
+      );
+      expect(screen.getByTestId("preview-modal-from-start")).toHaveTextContent(
+        "Watch from start",
+      );
+    });
+
+    it("seeks the player to startAt once the duration is known", async () => {
+      const seeks: number[] = [];
+      const createVideoAdapter = vi.fn((video: HTMLVideoElement) => {
+        const adapter = new NativeVideoAdapter(video);
+        vi.spyOn(adapter, "getDuration").mockReturnValue(30);
+        vi.spyOn(adapter, "seek").mockImplementation(async (t: number) => {
+          seeks.push(t);
+        });
+        return adapter;
+      });
+      render(
+        <PreviewModal
+          isOpen
+          videoSrc={VIDEO_SRC}
+          document={makeDocument()}
+          contentTypeRegistry={makeRegistry()}
+          onClose={vi.fn()}
+          createVideoAdapter={createVideoAdapter}
+          startAt={12}
+        />,
+      );
+      await waitFor(() => expect(seeks).toEqual([12]));
+    });
+
+    it("Watch from start remounts the video and player from 0", async () => {
+      const adapters: NativeVideoAdapter[] = [];
+      const createVideoAdapter = vi.fn((video: HTMLVideoElement) => {
+        const adapter = new NativeVideoAdapter(video);
+        vi.spyOn(adapter, "destroy");
+        adapters.push(adapter);
+        return adapter;
+      });
+      render(
+        <PreviewModal
+          isOpen
+          videoSrc={VIDEO_SRC}
+          document={makeDocument()}
+          contentTypeRegistry={makeRegistry()}
+          onClose={vi.fn()}
+          createVideoAdapter={createVideoAdapter}
+          startAt={12}
+        />,
+      );
+      const videoBefore = screen.getByTestId("preview-modal-video");
+      expect(adapters).toHaveLength(1);
+
+      fireEvent.click(screen.getByTestId("preview-modal-from-start"));
+
+      await waitFor(() => expect(adapters).toHaveLength(2));
+      expect(adapters[0]!.destroy).toHaveBeenCalled();
+      expect(screen.getByTestId("preview-modal-video")).not.toBe(videoBefore);
+      expect(screen.queryByTestId("preview-modal-starts-at")).toBeNull();
+    });
+
+    it("starts at startAt again when reopened after Watch from start", () => {
+      const props = {
+        videoSrc: VIDEO_SRC,
+        document: makeDocument(),
+        contentTypeRegistry: makeRegistry(),
+        onClose: vi.fn(),
+        startAt: 12,
+      };
+      const { rerender } = render(<PreviewModal {...props} isOpen />);
+      fireEvent.click(screen.getByTestId("preview-modal-from-start"));
+      expect(screen.queryByTestId("preview-modal-starts-at")).toBeNull();
+      rerender(<PreviewModal {...props} isOpen={false} />);
+      rerender(<PreviewModal {...props} isOpen />);
+      expect(screen.getByTestId("preview-modal-starts-at")).toHaveTextContent(
+        "Starting at 0:12",
+      );
+    });
+  });
 });

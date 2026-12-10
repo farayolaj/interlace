@@ -160,6 +160,69 @@ describe("KeyframeTimeline", () => {
     ).toBeNull();
   });
 
+  it("labels ruler ticks as m:ss", () => {
+    // 2m 16s fitted to 640px: 15s ticks.
+    stubClientWidth(640);
+    const { container } = render(
+      <KeyframeTimeline {...baseProps()} videoDuration={136} />,
+    );
+    const tick = (t: number) =>
+      container.querySelector<HTMLElement>(
+        `[data-testid="keyframe-timeline-tick-${t}"]`,
+      )!;
+    expect(tick(0).textContent).toBe("0:00");
+    expect(tick(15).textContent).toBe("0:15");
+    expect(tick(60).textContent).toBe("1:00");
+    expect(tick(75).textContent).toBe("1:15");
+    expect(tick(120).textContent).toBe("2:00");
+  });
+
+  it("labels 5s ticks as m:ss when zoomed in", () => {
+    const { container, scroll } = renderTimeline({ videoDuration: 70 });
+    for (let i = 0; i < 4; i++) fireEvent.wheel(scroll, { deltaY: -100 });
+    const tick = (t: number) =>
+      container.querySelector<HTMLElement>(
+        `[data-testid="keyframe-timeline-tick-${t}"]`,
+      );
+    expect(tick(5)?.textContent).toBe("0:05");
+    expect(tick(65)?.textContent).toBe("1:05");
+  });
+
+  it("renders a playhead lane above the ruler, with the ruler stuck below it", () => {
+    const { container } = renderTimeline();
+    const lane = container.querySelector<HTMLElement>(
+      '[data-testid="keyframe-timeline-playhead-lane"]',
+    )!;
+    const ruler = container.querySelector<HTMLElement>(
+      '[data-testid="keyframe-timeline-ruler"]',
+    )!;
+    expect(lane).not.toBeNull();
+    expect(lane.style.height).toBe("16px");
+    expect(lane.style.top).toBe("0px");
+    expect(lane.compareDocumentPosition(ruler)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(ruler.style.position).toBe("sticky");
+    expect(ruler.style.top).toBe("16px");
+  });
+
+  it("clicking the playhead lane seeks", () => {
+    const props = renderTimeline();
+    const lane = props.container.querySelector(
+      '[data-testid="keyframe-timeline-playhead-lane"]',
+    ) as HTMLElement;
+    firePointer(lane, "pointerdown", 200, 8);
+    expect(props.onSeek).toHaveBeenCalledWith(25);
+  });
+
+  it("the playhead announces its time as m:ss", () => {
+    const { container } = renderTimeline({ currentTime: 75.4 });
+    const handle = container.querySelector(
+      '[data-testid="keyframe-timeline-playhead-handle"]',
+    ) as HTMLElement;
+    expect(handle.getAttribute("aria-valuetext")).toBe("1:15");
+  });
+
   it("renders the blocking keyframe positioned at its timestamp", () => {
     const { container } = renderTimeline();
     const kf = keyframeEl(container, "b1");
@@ -349,9 +412,9 @@ describe("KeyframeTimeline", () => {
 
   it("the add button is named by its label, with the hint as a tooltip", () => {
     const { getByRole, queryByRole } = renderTimeline();
-    const add = getByRole("button", { name: "Add hook" });
+    const add = getByRole("button", { name: "Add interaction" });
     expect(add.getAttribute("title")).toBe(
-      "Add a hook at the playhead. It pauses the video; change its type in Hook details.",
+      "Add an interaction at the playhead. Choose its content and whether it pauses the video in the interactions panel.",
     );
     expect(add.className).toContain("interlace-btn--secondary");
     expect(queryByRole("button", { name: "Non-blocking hook" })).toBeNull();
@@ -370,7 +433,7 @@ describe("KeyframeTimeline", () => {
   it("says where new hooks go and captions the zoom buttons", () => {
     const { getByTestId, getByText } = renderTimeline({ currentTime: 75 });
     expect(getByTestId("keyframe-timeline-add-at").textContent).toBe(
-      "Adds at the playhead (1m 15s)",
+      "Adds at the playhead (1:15)",
     );
     expect(getByText("Zoom")).toBeInTheDocument();
   });
@@ -542,7 +605,7 @@ describe("KeyframeTimeline", () => {
 
   it("drops a final label that only nearly touches the previous one", () => {
     // 2m 16s fitted to a 640px timeline (zoom ≈ 4.7): 15s ticks, and the
-    // "2m 15s" label lands just after "2m" (the case seen in the admin).
+    // "2:15" label lands just after "2:00" (the case seen in the admin).
     stubClientWidth(640);
     const { container } = render(
       <KeyframeTimeline {...baseProps()} videoDuration={136} />,
@@ -552,12 +615,12 @@ describe("KeyframeTimeline", () => {
         `[data-testid="keyframe-timeline-tick-${t}"]`,
       )!;
     expect(tick(135).textContent).toBe("");
-    expect(tick(120).textContent).toBe("2m");
+    expect(tick(120).textContent).toBe("2:00");
   });
 
   it("drops the final tick's label when it would overlap the previous one", () => {
     // 2m 16s zoomed in to 10s ticks: the 2m 10s tick sits 6s before the
-    // end, so its left-flipped label would run into "2m".
+    // end, so its left-flipped label would run into "2:00".
     const { container, scroll } = renderTimeline({ videoDuration: 136 });
     fireEvent.wheel(scroll, { deltaY: -100 });
     fireEvent.wheel(scroll, { deltaY: -100 });
@@ -568,7 +631,7 @@ describe("KeyframeTimeline", () => {
       )!;
     expect(tick(130).style.transform).toBe("translateX(-100%)");
     expect(tick(130).textContent).toBe(""); // line kept, label dropped
-    expect(tick(120).textContent).toBe("2m");
+    expect(tick(120).textContent).toBe("2:00");
   });
 
   it("scrolls to keep the playhead in view while playing", () => {
@@ -637,8 +700,8 @@ describe("KeyframeTimeline", () => {
     const { scroll } = renderTimeline();
     expect(scroll.style.overflowX).toBe("auto");
     expect(scroll.style.overflowY).toBe("auto");
-    // Ruler (24) + 4 visible lanes (4*32 + 6).
-    expect(scroll.style.maxHeight).toBe("158px");
+    // Playhead lane (16) + ruler (24) + 4 visible lanes (4*32 + 6).
+    expect(scroll.style.maxHeight).toBe("174px");
 
     // Five overlapping hooks stack into five full-height lanes.
     const entries: KeyframeTimelineEntry[] = [1, 2, 3, 4, 5].map((n) => ({
@@ -717,7 +780,7 @@ describe("KeyframeTimeline", () => {
     );
   });
 
-  it("renders 'Untitled hook' for empty titles, in labels and aria-labels", () => {
+  it("renders 'Untitled interaction' for empty titles, in labels and aria-labels", () => {
     const entries: KeyframeTimelineEntry[] = [
       { id: "b1", title: "", hookType: "blocking", timestamp: 10 },
       { id: "r1", title: "  ", hookType: "non-blocking", start: 30, end: 40 },
@@ -725,17 +788,17 @@ describe("KeyframeTimeline", () => {
     const { container } = renderTimeline({ entries });
     const kf = keyframeEl(container, "b1");
     expect(kf.getAttribute("aria-label")).toBe(
-      "Untitled hook — blocking at 10s",
+      "Untitled interaction — blocking at 0:10",
     );
     const label = container.querySelector(
       '[data-testid="timeline-keyframe-label"]',
     ) as HTMLElement;
-    expect(label.textContent).toBe("Untitled hook");
+    expect(label.textContent).toBe("Untitled interaction");
     const body = keyframeEl(container, "r1");
     expect(body.getAttribute("aria-label")).toBe(
-      "Untitled hook — non-blocking from 30s to 40s",
+      "Untitled interaction — non-blocking from 0:30 to 0:40",
     );
-    expect(body.textContent).toBe("Untitled hook");
+    expect(body.textContent).toBe("Untitled interaction");
   });
 
   it("the untitled label is overridable through strings", () => {
@@ -777,18 +840,18 @@ describe("KeyframeTimeline", () => {
       kf.querySelector('[data-testid="timeline-attention"]'),
     ).not.toBeNull();
     expect(kf.getAttribute("aria-label")).toBe(
-      "Quiz — blocking at 10s, needs attention",
+      "Quiz — blocking at 0:10, needs attention",
     );
     const range = rangeEl(container, "r1");
     expect(
       range.querySelector('[data-testid="timeline-attention"]'),
     ).not.toBeNull();
     expect(keyframeEl(container, "r1").getAttribute("aria-label")).toBe(
-      "Poll — non-blocking from 20s to 30s, has no content",
+      "Poll — non-blocking from 0:20 to 0:30, has no content",
     );
     const fine = keyframeEl(container, "b2");
     expect(fine.querySelector('[data-testid="timeline-attention"]')).toBeNull();
-    expect(fine.getAttribute("aria-label")).toBe("Fine — blocking at 50s");
+    expect(fine.getAttribute("aria-label")).toBe("Fine — blocking at 0:50");
   });
 
   it("a manual zoom locks the auto-fit: a duration change does not reset it", () => {
