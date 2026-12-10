@@ -39,6 +39,11 @@ export interface BlockingOverlayProps {
    * unmounts the overlay.
    */
   onContinue?: () => void;
+  /**
+   * Shows Skip even for blocking content whose hook does not set
+   * `allowSkip`, e.g. content the viewer completed in an earlier session.
+   */
+  allowSkip?: boolean;
 }
 
 /** Non-blocking content can always be skipped; blocking only with allowSkip. */
@@ -64,6 +69,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
   completing = false,
   completingScore,
   onContinue,
+  allowSkip = false,
 }) => {
   const overlayRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -297,7 +303,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
           >
             {content.getTitle()}
           </h2>
-          {canSkip(content.getHook()) && (
+          {(allowSkip || canSkip(content.getHook())) && (
             <button
               type="button"
               onClick={() => {

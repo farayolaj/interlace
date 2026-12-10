@@ -70,6 +70,7 @@ export type {
 export { InteractiveMediaController } from "./interactive-media/controller";
 export type {
   InteractiveMediaControllerEvents,
+  InteractiveMediaControllerOptions,
   RenderState,
 } from "./interactive-media/controller";
 
