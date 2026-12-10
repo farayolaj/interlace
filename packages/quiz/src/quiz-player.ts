@@ -89,6 +89,19 @@ function revealIncorrect(
  * answered question in its locked, review-only state. The document is the
  * canonical single-format {@link QuizData} shape.
  */
+/**
+ * Returns a shuffled copy (Fisher-Yates). Answer options are shuffled for
+ * each viewing; answers and scoring use option ids, so order is free.
+ */
+export function shuffled<T>(items: readonly T[], random = Math.random): T[] {
+  const copy = items.slice();
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j]!, copy[i]!];
+  }
+  return copy;
+}
+
 export function renderQuizPlayback(
   container: HTMLElement,
   data: QuizData,
@@ -103,6 +116,9 @@ export function renderQuizPlayback(
   // Per-question recorded selections; back-navigation and the final
   // aggregate both read from here, and reveal locks make it stable.
   const answers: (string | null)[] = data.questions.map(() => null);
+  // One shuffled order per question for this viewing, so going back to a
+  // question shows its options in the same order.
+  const optionOrders = data.questions.map((spec) => shuffled(spec.options));
   let currentIndex = 0;
   let completed = false;
 
@@ -322,7 +338,7 @@ export function renderQuizPlayback(
     if (questionMedia) questionMediaSlot.appendChild(questionMedia);
 
     optionsBox.innerHTML = "";
-    optionEntries = spec.options.map((option) => {
+    optionEntries = (optionOrders[index] ?? spec.options).map((option) => {
       const isReview = answered !== null;
       const entry = createOptionButton(option, isReview);
 
