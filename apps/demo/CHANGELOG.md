@@ -1,5 +1,16 @@
 # @interlace/demo
 
+## 0.0.16
+
+### Patch Changes
+
+- Updated dependencies [299c02b]
+  - @interlacejs/core@0.5.0
+  - @interlacejs/player@0.5.0
+  - @interlacejs/quiz@0.4.0
+  - @interlacejs/editor@1.10.0
+  - @interlacejs/native-adapter@0.0.8
+
 ## 0.0.15
 
 ### Patch Changes

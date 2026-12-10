@@ -1,6 +1,6 @@
 {
   "name": "@interlacejs/hls-adapter",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "HLS VideoAdapter for Interlace: hls.js playback with selectable quality levels, native HLS and MP4 fallback.",
   "type": "module",
   "main": "./dist/index.js",
