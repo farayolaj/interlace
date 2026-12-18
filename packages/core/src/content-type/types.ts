@@ -30,6 +30,13 @@ export interface ContentType<TData = unknown> {
   getDescription?(): string;
 
   /**
+   * Name new interactions of this type start with, followed by their time
+   * (e.g. "Spot Check" → "Spot Check 1:04"). Students see it. Editors fall
+   * back to the display name.
+   */
+  getDefaultTitle?(): string;
+
+  /**
    * Checks authored data before it is saved. Returns author-facing
    * messages (e.g. "Question 1 needs text"); an empty array means the
    * content is ready. Editors block saving while any message remains.

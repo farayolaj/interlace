@@ -1,9 +1,11 @@
 import {
+  ANCHOR_DOCKS,
+  type AnchorDock,
   DEFAULT_STRINGS,
   type Placement,
   type Strings,
 } from "@interlacejs/core";
-import React, { useCallback, useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { formatTime, parseTime } from "../time-format";
 import { COLORS, RADIUS, SPACE, TYPE } from "../tokens";
 import {
@@ -11,13 +13,7 @@ import {
   ContentTypePicker,
 } from "./content-type-picker";
 import { PlacementInputs } from "./placement-editor";
-import {
-  Button,
-  Field,
-  IssueList,
-  SectionHeading,
-  useInterlaceStyles,
-} from "./ui";
+import { Button, Field, SectionHeading, useInterlaceStyles } from "./ui";
 
 /**
  * Localized strings consumed by `InspectorPanel`. Extends the core
@@ -82,6 +78,13 @@ export interface InspectorPanelStrings extends Strings {
   issuesHeading: string;
   /** Label above a blocking interaction's skip setting. */
   allowSkipLabel: string;
+  /** Label of the anchor position choice (overlays). */
+  dockLabel: string;
+  dockBottomLabel: string;
+  dockLeftLabel: string;
+  dockRightLabel: string;
+  /** Hint under the anchor position choice. */
+  dockHint: string;
   /** Choice that lets viewers skip a blocking interaction. */
   allowSkipOnLabel: string;
   /** Choice that makes viewers complete a blocking interaction (the default). */
@@ -107,12 +110,12 @@ export const DEFAULT_INSPECTOR_PANEL_STRINGS: InspectorPanelStrings = {
   timeHint: "Minutes and seconds, e.g. 3:05.",
   invalidTimeLabel: "Use minutes and seconds, e.g. 3:05",
   placementLabel: "Position (%)",
-  contentTypeLabel: "Content type",
+  contentTypeLabel: "Interaction type",
   contentLabel: "Content",
   titlePlaceholder: "e.g. Check your understanding",
   titleHint: "Students see this above the content.",
   blockingTypeDescription: "Pauses the video until answered",
-  nonBlockingTypeDescription: "Floats over the video for a time range",
+  nonBlockingTypeDescription: "Docks on the video until opened or closed",
   placementHint: "Drag the box on the video, or type exact values.",
   advancedLabel: "Advanced",
   changeContentTypeLabel: "Change type",
@@ -121,6 +124,12 @@ export const DEFAULT_INSPECTOR_PANEL_STRINGS: InspectorPanelStrings = {
   cancelChangeContentTypeLabel: "Keep current type",
   issuesHeading: "This interaction needs attention",
   allowSkipLabel: "Skip",
+  dockLabel: "Anchor position",
+  dockBottomLabel: "Bottom",
+  dockLeftLabel: "Left half",
+  dockRightLabel: "Right half",
+  dockHint:
+    "The anchor slides in at the start time and stays until the student opens or closes it. A side position splits the video in two.",
   allowSkipOnLabel: "Allow",
   allowSkipOffLabel: "Don't allow",
   allowSkipOnHint: "Students can skip this and carry on watching.",
@@ -177,6 +186,9 @@ export interface InspectorPanelProps {
    * skip setting is not shown.
    */
   onAllowSkipChange?: (allowSkip: boolean) => void;
+  /** Where an overlay's anchor docks (non-blocking only). */
+  dock?: AnchorDock;
+  onDockChange?: (dock: AnchorDock) => void;
   /**
    * The content editor, rendered right after the content type (the
    * editor passes its `ContentTypeEditor`). Omit while there is no type.
@@ -195,6 +207,29 @@ export interface InspectorPanelProps {
  * on blur or Enter (whole seconds); text that is not a time is flagged
  * and reverts on blur.
  */
+/** A small video frame with the anchor's docked area filled. */
+function DockIcon({ dock }: { dock: AnchorDock }) {
+  const fill =
+    dock === "bottom"
+      ? { x: 1, y: 9, width: 18, height: 4 }
+      : { x: dock === "left" ? 1 : 10, y: 1, width: 9, height: 12 };
+  return (
+    <svg width="20" height="14" viewBox="0 0 20 14" aria-hidden="true">
+      <rect
+        x="0.5"
+        y="0.5"
+        width="19"
+        height="13"
+        rx="2"
+        fill="none"
+        stroke="currentColor"
+        opacity="0.6"
+      />
+      <rect {...fill} rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
 function TimeInput({
   id,
   describedBy,
@@ -280,6 +315,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDelete,
   onHookTypeChange,
   onAllowSkipChange,
+  dock = "bottom",
+  onDockChange,
   content,
   embedded = false,
   strings: stringsOverride,
@@ -304,16 +341,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   );
 
   const isBlocking = entry.hookType === "blocking";
-  // One hint below both range inputs (Starts at, Duration).
-  const rangeHintId = useId();
-  const issues = entry.issues ?? [];
   const showPicker = entry.contentTypeId === null || changingType;
   const selectedOption = entry.contentTypeOptions?.find(
     (option) => option.id === entry.contentTypeId,
   );
   const start = entry.start ?? 0;
   const end = entry.end ?? start;
-  const duration = Math.max(0, end - start);
+  const span = Math.max(1, end - start);
   const maxTime = entry.videoDuration || undefined;
 
   return (
@@ -332,10 +366,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     >
       {!embedded ? (
         <SectionHeading>{strings.inspectorHeading}</SectionHeading>
-      ) : null}
-
-      {issues.length > 0 ? (
-        <IssueList title={strings.issuesHeading} issues={issues} />
       ) : null}
 
       {!embedded ? (
@@ -427,7 +457,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           data-testid="inspector-panel-content"
           style={{ gap: SPACE[2] }}
         >
-          <span className="interlace-label">{strings.contentLabel}</span>
           {content}
         </div>
       ) : null}
@@ -473,7 +502,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }}
                 style={{ flexDirection: "column", gap: 2 }}
               >
-                <strong style={{ fontSize: TYPE.sm }}>{label}</strong>
+                <span style={{ fontSize: TYPE.sm, fontWeight: 600 }}>
+                  {label}
+                </span>
                 <span style={{ fontSize: TYPE.sm, color: COLORS.textMuted }}>
                   {description}
                 </span>
@@ -547,6 +578,50 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
       ) : null}
 
+      {!isBlocking && onDockChange ? (
+        <div className="interlace-field" data-testid="inspector-panel-dock">
+          <span className="interlace-label" id={`${entry.id}-dock-label`}>
+            {strings.dockLabel}
+          </span>
+          <div
+            role="radiogroup"
+            aria-labelledby={`${entry.id}-dock-label`}
+            style={{ display: "flex", flexWrap: "wrap", gap: SPACE[2] }}
+          >
+            {ANCHOR_DOCKS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                role="radio"
+                aria-checked={dock === value}
+                className="interlace-choice interlace-focusable"
+                data-testid={`inspector-panel-dock-${value}`}
+                onClick={() => {
+                  if (dock !== value) onDockChange(value);
+                }}
+                style={{
+                  width: "auto",
+                  alignItems: "center",
+                  padding: `${SPACE[1]}px ${SPACE[3]}px`,
+                  fontSize: TYPE.sm,
+                  fontWeight: 600,
+                }}
+              >
+                <DockIcon dock={value} />
+                {
+                  {
+                    bottom: strings.dockBottomLabel,
+                    left: strings.dockLeftLabel,
+                    right: strings.dockRightLabel,
+                  }[value]
+                }
+              </button>
+            ))}
+          </div>
+          <p className="interlace-hint">{strings.dockHint}</p>
+        </div>
+      ) : null}
+
       {/* 4. Advanced: time and position */}
       <details
         className="inspector-panel-advanced"
@@ -595,51 +670,26 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 )}
               </Field>
             ) : (
-              <>
-                <Field label={strings.startLabel}>
-                  {({ id }) => (
-                    <TimeInput
-                      id={id}
-                      describedBy={rangeHintId}
-                      testId="inspector-panel-start"
-                      value={start}
-                      max={maxTime}
-                      invalidLabel={strings.invalidTimeLabel}
-                      // Moving the start keeps the duration.
-                      onCommit={(next) =>
-                        onTimeChange({ start: next, end: next + duration })
-                      }
-                    />
-                  )}
-                </Field>
-                <Field label={strings.durationLabel}>
-                  {({ id }) => (
-                    <TimeInput
-                      id={id}
-                      describedBy={rangeHintId}
-                      testId="inspector-panel-duration"
-                      value={duration}
-                      max={maxTime}
-                      invalidLabel={strings.invalidTimeLabel}
-                      onCommit={(next) =>
-                        onTimeChange({ start, end: start + Math.max(1, next) })
-                      }
-                    />
-                  )}
-                </Field>
-                <p
-                  id={rangeHintId}
-                  className="interlace-hint"
-                  data-testid="inspector-panel-range-hint"
-                  style={{ gridColumn: "1 / -1", margin: 0 }}
-                >
-                  {strings.timeHint}
-                </p>
-              </>
+              <Field label={strings.startLabel} hint={strings.timeHint}>
+                {({ id, describedBy }) => (
+                  <TimeInput
+                    id={id}
+                    describedBy={describedBy}
+                    testId="inspector-panel-start"
+                    value={start}
+                    max={maxTime}
+                    invalidLabel={strings.invalidTimeLabel}
+                    // The stored span is kept; the anchor ignores it.
+                    onCommit={(next) =>
+                      onTimeChange({ start: next, end: next + span })
+                    }
+                  />
+                )}
+              </Field>
             )}
           </div>
 
-          {placement && onPlacementChange ? (
+          {isBlocking && placement && onPlacementChange ? (
             <div
               className="interlace-field"
               role="group"
@@ -661,6 +711,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           variant="danger"
           onClick={onDelete}
           data-testid="inspector-panel-delete"
+          // Normal weight at rest: a destructive action, not a primary one.
+          style={{ fontWeight: 400 }}
         >
           {strings.deleteLabel}
         </Button>

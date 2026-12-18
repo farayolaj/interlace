@@ -17,7 +17,7 @@ describe("ContentTypePicker", () => {
     );
 
     expect(
-      screen.getByRole("radiogroup", { name: "Content type" }),
+      screen.getByRole("radiogroup", { name: "Interaction type" }),
     ).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "quiz" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "poll" })).toBeInTheDocument();

@@ -5,8 +5,10 @@ import {
   ContentType,
   ContentTypeRegistry,
   DEFAULT_STRINGS,
+  type AnchorDock,
   BlockingHook,
   Hook,
+  type NonBlockingHook,
   type InterlaceTheme,
   Placement,
   SerializedInteractiveMediaDocument,
@@ -14,7 +16,7 @@ import {
   supportsQuality,
   themeToCssVariables,
 } from "@interlacejs/core";
-import { QualityControl } from "@interlacejs/player";
+import { Anchor, QualityControl } from "@interlacejs/player";
 import {
   forwardRef,
   useCallback,
@@ -33,7 +35,7 @@ import {
   InteractionsPanel,
   type InteractionsPanelStrings,
 } from "./interactions-panel";
-import { formatTime } from "../time-format";
+import { formatDuration, formatTime } from "../time-format";
 import { KeyframeTimeline } from "./keyframe-timeline";
 import { PlacementEditor, withFixedSize } from "./placement-editor";
 import type { PreviewModalStrings } from "./preview-modal";
@@ -292,6 +294,12 @@ export interface InterlaceEditorProps {
    */
   headerActions?: React.ReactNode;
   /**
+   * Host content shown right under the video, above the timeline (e.g. a
+   * thumbnail picker that uses the current frame). Keep it compact: on wide
+   * screens it shares the pinned video column.
+   */
+  belowVideo?: React.ReactNode;
+  /**
    * Shows the built-in Save button. Defaults to true. Hosts that hide it
    * save through the ref handle's `save()` from their own button (the
    * editor still validates and lists blocking issues).
@@ -352,7 +360,6 @@ const DEFAULT_PLACEMENT: Placement = { x: 50, y: 50, width: 20, height: 20 };
 const WIDE_LAYOUT_MIN_WIDTH = 720;
 
 /** Formats seconds as m:ss (or h:mm:ss). */
-const formatDuration = formatTime;
 
 /** Preview starts this many seconds before the playhead. */
 const PREVIEW_LEAD_IN = 1;
@@ -361,26 +368,28 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Whether `title` is empty or the default for a type ("Quiz 3"). */
-function isDefaultTitle(title: string, typeLabel: string | undefined): boolean {
+/**
+ * Whether `title` is empty or a default one for any of `bases`: the base
+ * plus a time ("Spot Check 1:04") or a number (older "Quiz 3" titles).
+ */
+function isDefaultTitle(title: string, bases: string[]): boolean {
   const trimmed = title.trim();
   if (!trimmed) return true;
-  if (!typeLabel) return false;
-  return new RegExp(`^${escapeRegExp(typeLabel)} \\d+$`).test(trimmed);
+  return bases.some((base) =>
+    new RegExp(`^${escapeRegExp(base)} (\\d+|\\d+:\\d{2}(:\\d{2})?)$`).test(
+      trimmed,
+    ),
+  );
 }
 
-/**
- * The next default title for a type: its name plus one more than the
- * highest number already used by interactions of that type ("Quiz 3").
- */
-function nextDefaultTitle(typeLabel: string, existingTitles: string[]): string {
-  const pattern = new RegExp(`^${escapeRegExp(typeLabel)} (\\d+)$`);
-  let highest = 0;
-  for (const title of existingTitles) {
-    const match = pattern.exec(title.trim());
-    if (match) highest = Math.max(highest, Number(match[1]));
-  }
-  return `${typeLabel} ${highest + 1}`;
+/** The default title for an interaction: its type's base plus its time. */
+function makeDefaultTitle(base: string, time: number): string {
+  return `${base} ${formatTime(time)}`;
+}
+
+/** Where an interaction sits: its pause time, or its start. */
+function hookTime(hook: Hook): number {
+  return hook.type === "blocking" ? hook.timestamp : hook.start;
 }
 
 function makeDefaultData(contentTypeId: string): unknown {
@@ -637,6 +646,7 @@ export const InterlaceEditor = forwardRef<
     // Deprecated and ignored: the interactions list is always shown.
     hideEmptyInspector: _hideEmptyInspector,
     headerActions,
+    belowVideo,
     showSaveButton = true,
     showPreviewButton = true,
     stickyOffset = 0,
@@ -841,20 +851,23 @@ export const InterlaceEditor = forwardRef<
     [contentTypeOptions],
   );
 
-  /** Default title for a new interaction of `typeId` ("Quiz 2"). */
+  /** What default titles of `typeId` start with ("Spot Check"). */
+  const titleBase = useCallback(
+    (typeId: string) =>
+      contentTypeRegistry.get(typeId)?.getDefaultTitle?.() ?? typeLabel(typeId),
+    [contentTypeRegistry, typeLabel],
+  );
+
+  /** Bases a default title of `typeId` may use (new and older style). */
+  const titleBases = useCallback(
+    (typeId: string) => [titleBase(typeId), typeLabel(typeId)],
+    [titleBase, typeLabel],
+  );
+
+  /** Default title for an interaction of `typeId` at `time` ("Spot Check 1:04"). */
   const defaultTitleFor = useCallback(
-    (typeId: string, excludeId?: string) =>
-      nextDefaultTitle(
-        typeLabel(typeId),
-        state.items
-          .filter(
-            (item) =>
-              item.content.getContentTypeId() === typeId &&
-              item.content.getId() !== excludeId,
-          )
-          .map((item) => item.content.getTitle()),
-      ),
-    [typeLabel, state.items],
+    (typeId: string, time: number) => makeDefaultTitle(titleBase(typeId), time),
+    [titleBase],
   );
 
   /**
@@ -1119,10 +1132,6 @@ export const InterlaceEditor = forwardRef<
         current.content.getContentTypeId(),
       );
       if (!contentType) return;
-      const title =
-        typeof updates.title === "string"
-          ? updates.title
-          : current.content.getTitle();
       let hook = current.hook;
       if (hook.type === "blocking") {
         hook = { ...hook, timestamp: updates.timestamp ?? hook.timestamp };
@@ -1133,6 +1142,18 @@ export const InterlaceEditor = forwardRef<
           end: updates.end ?? hook.end,
         };
       }
+      const typeId = current.content.getContentTypeId();
+      const currentTitle = current.content.getTitle();
+      // A default title ("Spot Check 1:04") follows the interaction's time;
+      // one the author wrote stays.
+      const title =
+        typeof updates.title === "string"
+          ? updates.title
+          : hookTime(hook) !== hookTime(current.hook) &&
+              currentTitle.trim() &&
+              isDefaultTitle(currentTitle, titleBases(typeId))
+            ? defaultTitleFor(typeId, hookTime(hook))
+            : currentTitle;
       updateItem(id, {
         content: rebuildContentInstance(current.content, contentType, {
           title,
@@ -1147,6 +1168,8 @@ export const InterlaceEditor = forwardRef<
       state.items,
       contentTypeRegistry,
       updateItem,
+      titleBases,
+      defaultTitleFor,
     ],
   );
 
@@ -1194,6 +1217,18 @@ export const InterlaceEditor = forwardRef<
         // Anchors have a fixed size; only the position is authored.
         placement: withFixedSize(nextPlacement),
       })),
+    [updateSelectedHook],
+  );
+
+  /** Docks the selected overlay's anchor to the bottom, left or right. */
+  const handleDockChange = useCallback(
+    (dock: AnchorDock) =>
+      updateSelectedHook((hook) => {
+        if (hook.type !== "non-blocking") return hook;
+        const next: NonBlockingHook = { ...hook, dock };
+        if (dock === "bottom") delete next.dock;
+        return next;
+      }),
     [updateSelectedHook],
   );
 
@@ -1255,11 +1290,11 @@ export const InterlaceEditor = forwardRef<
         const taken = new Set(state.items.map((i) => i.content.getId()));
         let id = `hook-${nextIdRef.current++}`;
         while (taken.has(id)) id = `hook-${nextIdRef.current++}`;
-        // Untitled until a type is chosen; then "Quiz 1", "Quiz 2", … (the
+        // Untitled until a type is chosen; then "Spot Check 1:04" (the
         // author can rename it from the list).
         const title = pending.title.trim()
           ? pending.title
-          : defaultTitleFor(typeId);
+          : defaultTitleFor(typeId, hookTime(pending.hook));
         const item = buildContentInstance(
           id,
           title,
@@ -1281,9 +1316,9 @@ export const InterlaceEditor = forwardRef<
       const currentTitle = current.content.getTitle();
       const title = isDefaultTitle(
         currentTitle,
-        typeLabel(current.content.getContentTypeId()),
+        titleBases(current.content.getContentTypeId()),
       )
-        ? defaultTitleFor(typeId, current.content.getId())
+        ? defaultTitleFor(typeId, hookTime(current.hook))
         : currentTitle;
       const rebuilt = buildContentInstance(
         current.content.getId(),
@@ -1302,7 +1337,7 @@ export const InterlaceEditor = forwardRef<
       state.items,
       updateItem,
       defaultTitleFor,
-      typeLabel,
+      titleBases,
     ],
   );
 
@@ -1609,7 +1644,7 @@ export const InterlaceEditor = forwardRef<
               margin: 0,
               fontFamily: FONTS.display,
               fontSize: TYPE.lg,
-              fontWeight: 600,
+              fontWeight: 700,
             }}
           >
             {uploadingVideo
@@ -1653,7 +1688,7 @@ export const InterlaceEditor = forwardRef<
     if (!entry) return strings.untitledHookLabel;
     const time = entry.hookType === "blocking" ? entry.timestamp : entry.start;
     const name = entry.title.trim() || strings.untitledHookLabel;
-    return `${name} (${formatDuration(time ?? 0)})`;
+    return `${name} (${formatTime(time ?? 0)})`;
   };
   const statusText = isDirty
     ? strings.unsavedChangesLabel
@@ -1710,7 +1745,28 @@ export const InterlaceEditor = forwardRef<
             }}
           />
         </div>
-        {selectedHook ? (
+        {selectedHook?.type === "non-blocking" ? (
+          // Preview of the docked anchor: where students will see it.
+          <div
+            data-testid="interlace-editor-dock-preview"
+            aria-hidden="true"
+            style={{
+              position: "absolute",
+              inset: 0,
+              pointerEvents: "none",
+              // The preview is not interactive.
+              ["--interlace-dock-bottom-offset" as string]: "52px",
+            }}
+          >
+            <div style={{ position: "absolute", inset: 0, opacity: 0.92 }}>
+              <Anchor
+                id={`preview-${selectedHook.start}`}
+                title={selectedTitle?.trim() || strings.untitledHookLabel}
+                dock={selectedHook.dock ?? "bottom"}
+              />
+            </div>
+          </div>
+        ) : selectedHook ? (
           <PlacementEditor
             placement={selectedHook.placement}
             onPlacementChange={handlePlacementChange}
@@ -1738,6 +1794,12 @@ export const InterlaceEditor = forwardRef<
       />
     </section>
   );
+
+  const belowVideoSection = belowVideo ? (
+    <div data-testid="interlace-editor-below-video" style={{ minWidth: 0 }}>
+      {belowVideo}
+    </div>
+  ) : null;
 
   const timelineSection = (
     <section className="interlace-editor-timeline" style={{ minWidth: 0 }}>
@@ -1793,6 +1855,12 @@ export const InterlaceEditor = forwardRef<
         onTimeChange={handleTimeChange}
         onHookTypeChange={handleHookTypeChange}
         onAllowSkipChange={handleAllowSkipChange}
+        dock={
+          selectedHook.type === "non-blocking"
+            ? (selectedHook.dock ?? "bottom")
+            : undefined
+        }
+        onDockChange={handleDockChange}
         onContentTypeSelect={handleContentTypeSelect}
         placement={selectedHook.placement}
         onPlacementChange={handlePlacementChange}
@@ -1896,6 +1964,8 @@ export const InterlaceEditor = forwardRef<
               variant="secondary"
               onClick={() => handleOpenPreview()}
               data-testid="interlace-editor-open-preview"
+              // A primary call to action, like Save: bold.
+              style={{ fontWeight: 700 }}
             >
               {strings.previewLabel}
             </Button>
@@ -1949,6 +2019,7 @@ export const InterlaceEditor = forwardRef<
             }}
           >
             {videoSection}
+            {belowVideoSection}
             {timelineSection}
           </div>
           {interactionsSection}
@@ -1957,6 +2028,7 @@ export const InterlaceEditor = forwardRef<
         <div style={{ display: "grid", gap: SPACE[4] }}>
           <div style={{ width: "100%", maxWidth: 720, margin: "0 auto" }}>
             {videoSection}
+            {belowVideoSection}
           </div>
           {timelineSection}
           {interactionsSection}

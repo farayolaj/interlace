@@ -44,7 +44,7 @@ describe("validateHookOverlaps", () => {
     expect(violations).toHaveLength(0);
   });
 
-  it("detects non-blocking spatial overlap during time overlap", () => {
+  it("no longer reports non-blocking overlap (anchors dock, one at a time)", () => {
     const hooks: Hook[] = [
       {
         type: "non-blocking",
@@ -63,8 +63,7 @@ describe("validateHookOverlaps", () => {
     ];
 
     const violations = validateHookOverlaps(hooks);
-    expect(violations).toHaveLength(1);
-    expect(violations[0]?.type).toBe("nonblocking-spatial-overlap");
+    expect(violations).toHaveLength(0);
   });
 
   it("allows non-blocking hooks with spatial overlap but no time overlap", () => {

@@ -10,8 +10,13 @@ export type { Strings } from "./strings/default-strings";
 export { ContentErrorCode, ErrorCode } from "./errors/codes";
 
 // Hooks
-export { isBlockingHook, isNonBlockingHook } from "./hook/types";
+export {
+  ANCHOR_DOCKS,
+  isBlockingHook,
+  isNonBlockingHook,
+} from "./hook/types";
 export type {
+  AnchorDock,
   BlockingHook,
   Hook,
   NonBlockingHook,

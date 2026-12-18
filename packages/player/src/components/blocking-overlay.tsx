@@ -1,5 +1,12 @@
-import { ContentInstance, ContentType, Hook } from "@interlacejs/core";
+import {
+  type AnchorDock,
+  ContentInstance,
+  ContentType,
+  ensureInterlaceStyles,
+  Hook,
+} from "@interlacejs/core";
 import React, { useEffect, useRef, useState } from "react";
+import { EXIT_MS, motionAllowed } from "../motion";
 import { COLORS, FONTS, RADIUS, SPACE, TYPE } from "../tokens";
 
 export interface BlockingOverlayProps {
@@ -44,7 +51,18 @@ export interface BlockingOverlayProps {
    * `allowSkip`, e.g. content the viewer completed in an earlier session.
    */
   allowSkip?: boolean;
+  /**
+   * Content opened from a docked anchor shows where the anchor was, inside
+   * the player (the nearest positioned ancestor) instead of over the page:
+   * `left`/`right` fill that half beside the shrunk video, `bottom` is a
+   * card over the video. Without it the overlay covers the page (blocking
+   * content). In a narrow player a side panel takes the full width.
+   */
+  dock?: AnchorDock;
 }
+
+/** Below this player width a side panel would be too narrow to read. */
+const NARROW_PLAYER_PX = 560;
 
 /** Non-blocking content can always be skipped; blocking only with allowSkip. */
 function canSkip(hook: Hook): boolean {
@@ -70,8 +88,37 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
   completingScore,
   onContinue,
   allowSkip = false,
+  dock,
 }) => {
+  // The side panel's slide-in lives in the shared stylesheet.
+  useEffect(() => ensureInterlaceStyles(), []);
   const overlayRef = useRef<HTMLDivElement>(null);
+  // Leaving (Skip or Continue): the exit animation plays, then the parent
+  // is told, which unmounts the overlay and resumes the video.
+  const [closing, setClosing] = useState(false);
+  const exitTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(exitTimer.current), []);
+  const leave = (then: () => void) => {
+    if (closing) return;
+    if (!motionAllowed()) {
+      then();
+      return;
+    }
+    setClosing(true);
+    exitTimer.current = window.setTimeout(then, EXIT_MS);
+  };
+
+  // Whether the player is too narrow for a side panel.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const el = overlayRef.current;
+    if (!dock || !el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < NARROW_PLAYER_PX);
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [dock]);
   const bodyRef = useRef<HTMLDivElement>(null);
   // Drives the completion surface's fade/slide-in transition.
   const [revealed, setRevealed] = useState(false);
@@ -228,7 +275,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
       </div>
       <button
         type="button"
-        onClick={onContinue}
+        onClick={() => leave(() => onContinue?.())}
         style={{
           marginTop: `${SPACE[3]}px`,
           padding: `${SPACE[2]}px ${SPACE[5]}px`,
@@ -248,10 +295,23 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
     </div>
   );
 
-  return (
-    <div
-      ref={overlayRef}
-      style={{
+  const side = dock === "left" || dock === "right" ? dock : null;
+  const asPanel = side !== null && !narrow;
+
+  const outerStyle: React.CSSProperties = dock
+    ? {
+        // Inside the player: its nearest positioned ancestor.
+        position: "absolute",
+        inset: 0,
+        zIndex: 20,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        // A side panel leaves the paused video in view; a card dims it.
+        backgroundColor: asPanel ? "transparent" : "rgba(0, 0, 0, 0.6)",
+        pointerEvents: asPanel ? "none" : "auto",
+      }
+    : {
         position: "fixed",
         top: 0,
         left: 0,
@@ -266,22 +326,68 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
         // modal mounts the player inside a `pointerEvents: "none"`
         // container, and a descendant with `auto` re-enables it.
         pointerEvents: "auto",
-      }}
+      };
+
+  const cardStyle: React.CSSProperties = asPanel
+    ? {
+        position: "absolute",
+        top: 0,
+        bottom: 0,
+        [side]: 0,
+        width: "50%",
+        boxSizing: "border-box",
+        backgroundColor: COLORS.surface,
+        padding: `${SPACE[4]}px`,
+        overflowY: "auto",
+        pointerEvents: "auto",
+        boxShadow: "0 0 32px rgba(0, 0, 0, 0.35)",
+      }
+    : {
+        backgroundColor: COLORS.surface,
+        borderRadius: `${RADIUS.lg}`,
+        padding: `${dock ? SPACE[4] : SPACE[5]}px`,
+        maxWidth: "500px",
+        width: dock ? "calc(100% - 32px)" : "90%",
+        boxSizing: "border-box",
+        // Inside the player the card fits the frame and scrolls.
+        maxHeight: dock ? "calc(100% - 32px)" : "80vh",
+        overflowY: "auto",
+        boxShadow: "0 16px 48px rgba(0, 0, 0, 0.35)",
+      };
+
+  return (
+    <div
+      ref={overlayRef}
+      data-testid="blocking-overlay"
+      data-dock={dock}
+      data-closing={closing || undefined}
+      // In the player the dim fades in with the card; both fade out.
+      className={
+        closing
+          ? "interlace-fade-out"
+          : dock && !asPanel
+            ? "interlace-fade-in"
+            : undefined
+      }
+      style={closing ? { ...outerStyle, pointerEvents: "none" } : outerStyle}
       role="dialog"
       aria-modal="true"
       aria-labelledby={`blocking-content-${content.getId()}`}
     >
       <div
-        style={{
-          backgroundColor: COLORS.surface,
-          borderRadius: `${RADIUS.lg}`,
-          padding: `${SPACE[5]}px`,
-          maxWidth: "500px",
-          width: "90%",
-          maxHeight: "80vh",
-          overflowY: "auto",
-          boxShadow: "0 16px 48px rgba(0, 0, 0, 0.35)",
-        }}
+        data-testid="blocking-overlay-card"
+        className={
+          asPanel
+            ? `interlace-dock interlace-dock--${side}${
+                closing ? ` interlace-dock-out--${side}` : ""
+              }`
+            : closing
+              ? "interlace-card-out"
+              : dock
+                ? "interlace-card-in"
+                : undefined
+        }
+        style={cardStyle}
       >
         <div
           style={{
@@ -306,20 +412,33 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
           {(allowSkip || canSkip(content.getHook())) && (
             <button
               type="button"
-              onClick={() => {
-                content.skip();
-                onSkip?.();
-              }}
+              data-testid="blocking-overlay-skip"
+              onClick={() =>
+                leave(() => {
+                  content.skip();
+                  onSkip?.();
+                })
+              }
+              // Once completed, Continue is the only way on: Skip fades out.
+              disabled={completing}
+              aria-hidden={completing || undefined}
+              tabIndex={completing ? -1 : undefined}
               style={{
-                padding: `${SPACE[1]}px ${SPACE[2]}px`,
-                backgroundColor: "red",
-                color: COLORS.white,
-                border: "none",
+                // A quiet way out, not a warning.
+                flex: "none",
+                padding: `${SPACE[1]}px ${SPACE[3]}px`,
+                backgroundColor: "transparent",
+                color: COLORS.text,
+                border: `1px solid ${COLORS.borderStrong}`,
                 borderRadius: `${RADIUS.sm}`,
                 cursor: "pointer",
                 fontSize: TYPE.sm,
                 fontWeight: 600,
-                transition: "background-color 150ms ease",
+                opacity: completing ? 0 : 1,
+                visibility: completing ? "hidden" : "visible",
+                transition: completing
+                  ? "opacity 200ms ease, visibility 0s linear 200ms"
+                  : "background-color 150ms ease, opacity 200ms ease",
               }}
             >
               Skip

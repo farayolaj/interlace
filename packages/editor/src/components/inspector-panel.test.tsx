@@ -47,6 +47,8 @@ function renderPanel(
     onDelete?: () => void;
     onHookTypeChange?: (hookType: "blocking" | "non-blocking") => void;
     onAllowSkipChange?: (allowSkip: boolean) => void;
+    dock?: "bottom" | "left" | "right";
+    onDockChange?: (dock: "bottom" | "left" | "right") => void;
     content?: React.ReactNode;
     embedded?: boolean;
     strings?: Record<string, string>;
@@ -67,6 +69,8 @@ function renderPanel(
       onDelete={overrides.onDelete ?? onDelete}
       onHookTypeChange={overrides.onHookTypeChange}
       onAllowSkipChange={overrides.onAllowSkipChange}
+      dock={overrides.dock}
+      onDockChange={overrides.onDockChange}
       content={overrides.content}
       embedded={overrides.embedded}
       strings={overrides.strings}
@@ -200,34 +204,36 @@ describe("InspectorPanel", () => {
     expect(input.value).toBe("1:15");
   });
 
-  it("non-blocking: renders Starts at and Duration (no end input)", () => {
+  it("non-blocking: only a start time (the anchor stays until dismissed)", () => {
     renderPanel(PENDING_NON_BLOCKING);
     const start = screen.getByTestId(
       "inspector-panel-start",
     ) as HTMLInputElement;
-    const duration = screen.getByTestId(
-      "inspector-panel-duration",
-    ) as HTMLInputElement;
     expect(screen.getByLabelText("Starts at")).toBe(start);
-    expect(screen.getByLabelText("Duration")).toBe(duration);
     expect(start.value).toBe("0:30");
-    expect(duration.value).toBe("0:15");
+    expect(start).toHaveAccessibleDescription(
+      "Minutes and seconds, e.g. 3:05.",
+    );
+    expect(screen.queryByTestId("inspector-panel-duration")).toBeNull();
     expect(screen.queryByTestId("inspector-panel-end")).toBeNull();
     expect(screen.queryByTestId("inspector-panel-timestamp")).toBeNull();
   });
 
-  it("non-blocking: one time hint spans and describes both inputs", () => {
-    renderPanel(PENDING_NON_BLOCKING);
-    const hints = screen.getAllByText("Minutes and seconds, e.g. 3:05.");
-    expect(hints).toHaveLength(1);
-    const hint = screen.getByTestId("inspector-panel-range-hint");
-    expect(hint.style.gridColumn).toBe("1 / -1");
-    expect(
-      screen.getByTestId("inspector-panel-start"),
-    ).toHaveAccessibleDescription("Minutes and seconds, e.g. 3:05.");
-    expect(
-      screen.getByTestId("inspector-panel-duration"),
-    ).toHaveAccessibleDescription("Minutes and seconds, e.g. 3:05.");
+  it("non-blocking: chooses where the anchor docks", () => {
+    const onDockChange = vi.fn();
+    renderPanel(PENDING_NON_BLOCKING, { dock: "bottom", onDockChange });
+    expect(screen.getByTestId("inspector-panel-dock-bottom")).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /Right half/ }));
+    expect(onDockChange).toHaveBeenCalledWith("right");
+    expect(screen.queryByTestId("placement-editor-input-x")).toBeNull();
+  });
+
+  it("blocking: no anchor position choice", () => {
+    renderPanel(TYPED_BLOCKING, { onDockChange: vi.fn() });
+    expect(screen.queryByTestId("inspector-panel-dock")).toBeNull();
   });
 
   it("non-blocking: moving the start keeps the duration", () => {
@@ -236,17 +242,6 @@ describe("InspectorPanel", () => {
     fireEvent.change(start, { target: { value: "0:32" } });
     fireEvent.blur(start);
     expect(onTimeChange).toHaveBeenCalledWith({ start: 32, end: 47 });
-  });
-
-  it("non-blocking: the duration sets the end from the start, at least 1s", () => {
-    const { onTimeChange } = renderPanel(PENDING_NON_BLOCKING);
-    const duration = screen.getByTestId("inspector-panel-duration");
-    fireEvent.change(duration, { target: { value: "0:20" } });
-    fireEvent.blur(duration);
-    expect(onTimeChange).toHaveBeenLastCalledWith({ start: 30, end: 50 });
-    fireEvent.change(duration, { target: { value: "0" } });
-    fireEvent.blur(duration);
-    expect(onTimeChange).toHaveBeenLastCalledWith({ start: 30, end: 31 });
   });
 
   it("keeps the time and position in a collapsed Advanced section", () => {
@@ -275,7 +270,7 @@ describe("InspectorPanel", () => {
     ).toBeNull();
   });
 
-  it("orders issues, content type, content, behaviour, skip, advanced, delete", () => {
+  it("orders content type, content, behaviour, skip, advanced, delete", () => {
     renderPanel(
       { ...TYPED_BLOCKING, issues: ["Question 1 needs text"] },
       {
@@ -284,8 +279,10 @@ describe("InspectorPanel", () => {
         content: <div data-testid="content-slot">editor</div>,
       },
     );
+    // Problems show in the list's banner after a blocked Save, not here.
+    expect(screen.queryByText("This interaction needs attention")).toBeNull();
+    expect(screen.queryByText("Content")).toBeNull();
     const order = [
-      screen.getByText("This interaction needs attention"),
       screen.getByTestId("inspector-panel-content-type"),
       screen.getByTestId("content-slot"),
       screen.getByTestId("inspector-panel-type-blocking"),
@@ -439,15 +436,12 @@ describe("InspectorPanel", () => {
     expect(onHookTypeChange).toHaveBeenCalledWith("non-blocking");
   });
 
-  it("lists the interaction's issues", () => {
-    renderPanel({
-      ...TYPED_BLOCKING,
-      issues: ["Add a title", "Question 1 needs text"],
-    });
-    expect(
-      screen.getByText("This interaction needs attention"),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Question 1 needs text")).toBeInTheDocument();
+  it("labels the type choice Interaction type and deletes at normal weight", () => {
+    renderPanel(TYPED_BLOCKING);
+    expect(screen.getAllByText("Interaction type").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("inspector-panel-delete").style.fontWeight).toBe(
+      "400",
+    );
   });
 
   it("shows readable content type names", () => {

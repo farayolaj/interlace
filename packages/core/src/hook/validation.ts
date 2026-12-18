@@ -1,6 +1,7 @@
-import { Hook, isBlockingHook, isNonBlockingHook, Placement } from "./types";
+import { Hook, isBlockingHook } from "./types";
 
 export interface HookOverlapViolation {
+  /** "nonblocking-spatial-overlap" is kept for compatibility; it is no longer reported. */
   type: "blocking-overlap" | "nonblocking-spatial-overlap";
   hookIndex1: number;
   hookIndex2: number;
@@ -13,21 +14,10 @@ export interface HookValidationOptions {
 }
 
 /**
- * Checks if two rectangles (placements) overlap.
- */
-function doPlacementsOverlap(p1: Placement, p2: Placement): boolean {
-  return !(
-    p1.x + p1.width <= p2.x ||
-    p2.x + p2.width <= p1.x ||
-    p1.y + p1.height <= p2.y ||
-    p2.y + p2.height <= p1.y
-  );
-}
-
-/**
  * Validates hook overlaps according to the library's rules:
  * - Blocking hooks must not overlap with other blocking hooks (respect minBlockingSeparation)
- * - Non-blocking hooks may overlap in time, but not spatially during overlapping time ranges
+ * Non-blocking hooks never conflict: their anchors dock and only the newest
+ * shows, so "nonblocking-spatial-overlap" is no longer reported.
  */
 export function validateHookOverlaps(
   hooks: Hook[],
@@ -53,26 +43,6 @@ export function validateHookOverlaps(
             hookIndex1: i,
             hookIndex2: j,
             description: `Blocking hooks ${i} and ${j} are too close together (separation: ${timeDiff}s, required: ${minBlockingSeparation}s)`,
-          });
-        }
-      }
-
-      // Check non-blocking spatial overlap during time overlap
-      if (isNonBlockingHook(hookA) && isNonBlockingHook(hookB)) {
-        // Check if time ranges overlap
-        const timeOverlap = !(
-          hookA.end <= hookB.start || hookB.end <= hookA.start
-        );
-
-        if (
-          timeOverlap &&
-          doPlacementsOverlap(hookA.placement, hookB.placement)
-        ) {
-          violations.push({
-            type: "nonblocking-spatial-overlap",
-            hookIndex1: i,
-            hookIndex2: j,
-            description: `Non-blocking hooks ${i} and ${j} have overlapping spatial placement during overlapping time ranges`,
           });
         }
       }

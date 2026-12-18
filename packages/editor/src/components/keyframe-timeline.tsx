@@ -11,7 +11,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { COLORS, RADIUS, SHADOWS, SPACE, TYPE } from "../tokens";
+import { COLORS, RADIUS, SPACE, TYPE } from "../tokens";
 import { formatTime } from "../time-format";
 
 /**
@@ -141,8 +141,8 @@ const KEYFRAME_HIT_PX = 32; // interactive hit area around the diamond
 const LABEL_MAX_WIDTH_PX = 140; // keyframe labels truncate past this
 const LABEL_CHAR_PX = 7; // estimated average glyph width at 12px
 const LABEL_GAP_PX = 8; // clearance after a label before the next hook
-const RANGE_EDGE_PX = 12; // resize grab area on each end of a range
-const RANGE_MIN_WIDTH_PX = RANGE_EDGE_PX * 2; // rendered minimum range width
+const LABEL_HEIGHT_PX = 22; // keyframe label pill
+const STRIP_INSET_PX = 12; // space either side of the strip
 
 interface DragState {
   cleanup: () => void;
@@ -203,17 +203,31 @@ function extentOf(
   zoom: number,
   label: string,
 ): [number, number] {
-  if (entry.hookType === "blocking") {
-    const t = entry.timestamp ?? 0;
-    const half = KEYFRAME_HIT_PX / 2;
-    return [
-      t - half / zoom,
-      t + (half + estimateLabelWidth(label) + LABEL_GAP_PX) / zoom,
-    ];
-  }
-  const start = entry.start ?? 0;
-  const span = (entry.end ?? 0) - start;
-  return [start, start + Math.max(RANGE_MIN_WIDTH_PX / zoom, span)];
+  const t = timeOf(entry);
+  const half = KEYFRAME_HIT_PX / 2;
+  return [
+    t - half / zoom,
+    t + (half + estimateLabelWidth(label) + LABEL_GAP_PX) / zoom,
+  ];
+}
+
+/**
+ * Where an interaction sits on the timeline. Overlays are drawn as a point
+ * at their start: their anchor stays until the viewer dismisses it, so
+ * their stored end has no meaning for authors.
+ */
+function timeOf(entry: KeyframeTimelineEntry): number {
+  return (entry.hookType === "blocking" ? entry.timestamp : entry.start) ?? 0;
+}
+
+/** The update that moves an interaction to `t` (overlays keep their span). */
+function moveTo(
+  entry: KeyframeTimelineEntry,
+  t: number,
+): { timestamp?: number; start?: number; end?: number } {
+  if (entry.hookType === "blocking") return { timestamp: t };
+  const span = Math.max(MIN_RANGE, (entry.end ?? 0) - (entry.start ?? 0));
+  return { start: t, end: t + span };
 }
 
 /** Small "!" badge marking a hook that needs attention. */
@@ -407,64 +421,18 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
   );
 
   const beginKeyframeDrag = useCallback(
-    (id: string, startTime: number) => (e: React.PointerEvent<HTMLElement>) => {
+    (entry: KeyframeTimelineEntry) => (e: React.PointerEvent<HTMLElement>) => {
       const startX = e.clientX;
+      const startTime = timeOf(entry);
       beginDrag(e, (ev) => {
         const dt = (ev.clientX - startX) / propsRef.current.zoom;
         const t = snapTime(
           clampValue(startTime + dt, 0, propsRef.current.videoDuration),
           ev.shiftKey,
         );
-        onUpdateEntry(id, { timestamp: t });
+        onUpdateEntry(entry.id, moveTo(entry, t));
       });
     },
-    [beginDrag, onUpdateEntry],
-  );
-
-  const beginRangeDrag = useCallback(
-    (
-      id: string,
-      edge: "body" | "start" | "end",
-      startStart: number,
-      startEnd: number,
-    ) =>
-      (e: React.PointerEvent<HTMLElement>) => {
-        const startX = e.clientX;
-        const duration = startEnd - startStart;
-        beginDrag(e, (ev) => {
-          const dt = (ev.clientX - startX) / propsRef.current.zoom;
-          if (edge === "body") {
-            const nextStart = snapTime(
-              clampValue(
-                startStart + dt,
-                0,
-                propsRef.current.videoDuration - duration,
-              ),
-              ev.shiftKey,
-            );
-            onUpdateEntry(id, {
-              start: nextStart,
-              end: nextStart + duration,
-            });
-          } else if (edge === "start") {
-            const nextStart = snapTime(
-              clampValue(startStart + dt, 0, startEnd - MIN_RANGE),
-              ev.shiftKey,
-            );
-            onUpdateEntry(id, { start: nextStart });
-          } else {
-            const nextEnd = snapTime(
-              clampValue(
-                startEnd + dt,
-                startStart + MIN_RANGE,
-                propsRef.current.videoDuration,
-              ),
-              ev.shiftKey,
-            );
-            onUpdateEntry(id, { end: nextEnd });
-          }
-        });
-      },
     [beginDrag, onUpdateEntry],
   );
 
@@ -551,45 +519,17 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
         null;
       // Round the nudge base so keyboard nudges re-align to the
       // seconds grid even after a Shift-bypass drag left a float.
-      if (entry.hookType === "blocking") {
-        const base = Math.round(entry.timestamp ?? 0);
-        if (e.key === "ArrowLeft")
-          updates = {
-            timestamp: clampValue(
-              base - step,
-              0,
-              propsRef.current.videoDuration,
-            ),
-          };
-        if (e.key === "ArrowRight")
-          updates = {
-            timestamp: clampValue(
-              base + step,
-              0,
-              propsRef.current.videoDuration,
-            ),
-          };
-      } else {
-        const s = Math.round(entry.start ?? 0);
-        const en = Math.round(entry.end ?? 0);
-        const dur = en - s;
-        if (e.key === "ArrowLeft") {
-          const next = clampValue(
-            s - step,
-            0,
-            propsRef.current.videoDuration - dur,
-          );
-          updates = { start: next, end: next + dur };
-        }
-        if (e.key === "ArrowRight") {
-          const next = clampValue(
-            s + step,
-            0,
-            propsRef.current.videoDuration - dur,
-          );
-          updates = { start: next, end: next + dur };
-        }
-      }
+      const base = Math.round(timeOf(entry));
+      if (e.key === "ArrowLeft")
+        updates = moveTo(
+          entry,
+          clampValue(base - step, 0, propsRef.current.videoDuration),
+        );
+      if (e.key === "ArrowRight")
+        updates = moveTo(
+          entry,
+          clampValue(base + step, 0, propsRef.current.videoDuration),
+        );
       if (!updates) return;
       e.preventDefault();
       e.stopPropagation();
@@ -784,7 +724,14 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
         <div
           ref={stripRef}
           data-testid="keyframe-timeline-strip"
-          style={{ position: "relative", width: stripWidth, minWidth: "100%" }}
+          style={{
+            position: "relative",
+            width: stripWidth,
+            // Inset so the playhead's grip at 0:00 is not clipped and the
+            // first tick label clears the playhead line.
+            minWidth: `calc(100% - ${STRIP_INSET_PX * 2}px)`,
+            margin: `0 ${STRIP_INSET_PX}px`,
+          }}
         >
           {/* Playhead lane: the playhead's grip sits here, above the
               ruler, so it never covers the tick labels. Clicking it seeks. */}
@@ -908,219 +855,105 @@ export const KeyframeTimeline: React.FC<KeyframeTimelineProps> = ({
                 // overlapping entries stack into successive rows.
                 const lane = layout.lanes.get(entry.id) ?? 0;
                 const laneTop = TRACK_PADDING / 2 + lane * LANE_HEIGHT;
-                if (entry.hookType === "blocking") {
-                  const px = (entry.timestamp ?? 0) * zoom;
-                  const half = KEYFRAME_HIT_PX / 2;
-                  return (
-                    <React.Fragment key={entry.id}>
-                      {/* The button is the (transparent) hit area; the
-                          diamond is a purely visual child. */}
-                      <button
-                        type="button"
-                        className="interlace-focusable"
-                        data-testid="timeline-keyframe"
-                        data-content-id={entry.id}
-                        aria-label={ariaLabelOf(
-                          entry,
-                          `${title} — ${strings.blockingKeyframeLabel} ${formatTick(Math.round(entry.timestamp ?? 0))}`,
-                        )}
-                        onClick={() => onSelectEntry(entry.id)}
-                        onKeyDown={handleKeyframeKeyDown(entry)}
-                        onPointerDown={beginKeyframeDrag(
-                          entry.id,
-                          entry.timestamp ?? 0,
-                        )}
-                        style={{
-                          position: "absolute",
-                          left: px - half,
-                          top: laneTop,
-                          width: KEYFRAME_HIT_PX,
-                          height: KEYFRAME_HIT_PX,
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          padding: 0,
-                          border: "none",
-                          borderRadius: RADIUS.sm,
-                          backgroundColor: "transparent",
-                          cursor: "grab",
-                          touchAction: "none",
-                        }}
-                      >
-                        <span
-                          aria-hidden="true"
-                          data-testid="timeline-keyframe-diamond"
-                          style={{
-                            boxSizing: "border-box",
-                            width: KEYFRAME_SIZE_PX,
-                            height: KEYFRAME_SIZE_PX,
-                            transform: "rotate(45deg)",
-                            backgroundColor: selected ? accent : COLORS.surface,
-                            border: `2px solid ${accent}`,
-                            borderRadius: 2,
-                            boxShadow: selected ? SHADOWS.sm : "none",
-                            pointerEvents: "none",
-                          }}
-                        />
-                        {entry.needsAttention && (
-                          <AttentionDot
-                            style={{ position: "absolute", top: 0, right: 0 }}
-                          />
-                        )}
-                      </button>
-                      <span
-                        aria-hidden="true"
-                        data-testid="timeline-keyframe-label"
-                        data-content-id={entry.id}
-                        title={title}
-                        onClick={() => onSelectEntry(entry.id)}
-                        style={{
-                          position: "absolute",
-                          left: px + half,
-                          top: laneTop,
-                          maxWidth: LABEL_MAX_WIDTH_PX,
-                          height: KEYFRAME_HIT_PX,
-                          lineHeight: `${KEYFRAME_HIT_PX}px`,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                          fontSize: TYPE.xs,
-                          color: selected ? COLORS.accent : COLORS.text,
-                          fontWeight: selected ? 700 : 400,
-                          fontStyle: entry.title.trim() ? "normal" : "italic",
-                          cursor: "pointer",
-                          userSelect: "none",
-                        }}
-                      >
-                        {title}
-                      </span>
-                    </React.Fragment>
-                  );
-                }
-                const startPx = (entry.start ?? 0) * zoom;
-                const widthPx = Math.max(
-                  ((entry.end ?? 0) - (entry.start ?? 0)) * zoom,
-                  RANGE_MIN_WIDTH_PX,
-                );
-                const edgeStyle = (
-                  side: "start" | "end",
-                ): React.CSSProperties => ({
-                  width: RANGE_EDGE_PX,
-                  flexShrink: 0,
-                  alignSelf: "stretch",
-                  display: "flex",
-                  justifyContent: side === "start" ? "flex-start" : "flex-end",
-                  cursor: "ew-resize",
-                  touchAction: "none",
-                });
-                const edgeGrip = (
-                  <span
-                    aria-hidden="true"
-                    style={{ width: 4, backgroundColor: COLORS.accent }}
-                  />
-                );
+                const pauses = entry.hookType === "blocking";
+                const px = timeOf(entry) * zoom;
+                const half = KEYFRAME_HIT_PX / 2;
                 return (
-                  <div
-                    key={entry.id}
-                    data-testid="timeline-range"
-                    data-content-id={entry.id}
-                    style={{
-                      position: "absolute",
-                      left: startPx,
-                      width: widthPx,
-                      top: laneTop + 4,
-                      height: LANE_HEIGHT - 8,
-                      backgroundColor: selected
-                        ? COLORS.accentLight
-                        : COLORS.accentLighter,
-                      border: `2px solid ${COLORS.accent}`,
-                      borderRadius: RADIUS.sm,
-                      boxSizing: "border-box",
-                      display: "flex",
-                      alignItems: "center",
-                      overflow: "hidden",
-                      touchAction: "none",
-                    }}
-                  >
-                    {/* start edge */}
-                    <div
-                      role="separator"
-                      aria-label={`${title} — resize start`}
-                      data-testid="timeline-range-start"
-                      onPointerDown={beginRangeDrag(
-                        entry.id,
-                        "start",
-                        entry.start ?? 0,
-                        entry.end ?? 0,
-                      )}
-                      style={edgeStyle("start")}
-                    >
-                      {edgeGrip}
-                    </div>
+                  <React.Fragment key={entry.id}>
+                    {/* The button is the (transparent) hit area; the
+                          diamond is a purely visual child. */}
                     <button
                       type="button"
                       className="interlace-focusable"
                       data-testid="timeline-keyframe"
                       data-content-id={entry.id}
+                      data-hook-type={entry.hookType}
+                      data-selected={selected || undefined}
+                      aria-pressed={selected}
                       aria-label={ariaLabelOf(
                         entry,
-                        `${title} — ${strings.nonBlockingRangeLabel} ${formatTick(Math.round(entry.start ?? 0))} to ${formatTick(Math.round(entry.end ?? 0))}`,
+                        `${title} — ${pauses ? strings.blockingKeyframeLabel : strings.nonBlockingRangeLabel} ${formatTick(Math.round(timeOf(entry)))}`,
                       )}
-                      title={title}
                       onClick={() => onSelectEntry(entry.id)}
                       onKeyDown={handleKeyframeKeyDown(entry)}
-                      onPointerDown={beginRangeDrag(
-                        entry.id,
-                        "body",
-                        entry.start ?? 0,
-                        entry.end ?? 0,
-                      )}
+                      onPointerDown={beginKeyframeDrag(entry)}
                       style={{
-                        flex: 1,
-                        minWidth: 0,
-                        alignSelf: "stretch",
+                        position: "absolute",
+                        left: px - half,
+                        top: laneTop,
+                        width: KEYFRAME_HIT_PX,
+                        height: KEYFRAME_HIT_PX,
                         display: "flex",
                         alignItems: "center",
-                        gap: SPACE[1],
-                        backgroundColor: "transparent",
+                        justifyContent: "center",
+                        padding: 0,
                         border: "none",
+                        borderRadius: RADIUS.sm,
+                        backgroundColor: "transparent",
                         cursor: "grab",
-                        fontSize: TYPE.xs,
-                        color: COLORS.text,
-                        padding: `0 ${SPACE[1]}px`,
-                        textAlign: "left",
-                        fontWeight: selected ? 700 : 400,
-                        fontStyle: entry.title.trim() ? "normal" : "italic",
                         touchAction: "none",
                       }}
                     >
-                      {entry.needsAttention && <AttentionDot />}
                       <span
+                        aria-hidden="true"
+                        data-testid="timeline-keyframe-diamond"
                         style={{
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
+                          boxSizing: "border-box",
+                          width: KEYFRAME_SIZE_PX,
+                          height: KEYFRAME_SIZE_PX,
+                          // Diamond: pauses the video. Circle: overlay.
+                          transform: pauses ? "rotate(45deg)" : "none",
+                          backgroundColor: selected ? accent : COLORS.surface,
+                          border: `2px solid ${selected ? accent : COLORS.textMuted}`,
+                          borderRadius: pauses ? 2 : "50%",
+                          boxShadow: selected
+                            ? `0 0 0 3px ${COLORS.accentLight}`
+                            : "none",
+                          transition:
+                            "background-color 150ms ease, box-shadow 150ms ease",
+                          pointerEvents: "none",
                         }}
-                      >
-                        {title}
-                      </span>
-                    </button>
-                    {/* end edge */}
-                    <div
-                      role="separator"
-                      aria-label={`${title} — resize end`}
-                      data-testid="timeline-range-end"
-                      onPointerDown={beginRangeDrag(
-                        entry.id,
-                        "end",
-                        entry.start ?? 0,
-                        entry.end ?? 0,
+                      />
+                      {entry.needsAttention && (
+                        <AttentionDot
+                          style={{ position: "absolute", top: 0, right: 0 }}
+                        />
                       )}
-                      style={edgeStyle("end")}
+                    </button>
+                    <span
+                      aria-hidden="true"
+                      data-testid="timeline-keyframe-label"
+                      data-content-id={entry.id}
+                      title={title}
+                      onClick={() => onSelectEntry(entry.id)}
+                      style={{
+                        position: "absolute",
+                        left: px + half,
+                        top: laneTop + (KEYFRAME_HIT_PX - LABEL_HEIGHT_PX) / 2,
+                        boxSizing: "border-box",
+                        maxWidth: LABEL_MAX_WIDTH_PX,
+                        height: LABEL_HEIGHT_PX,
+                        lineHeight: `${LABEL_HEIGHT_PX}px`,
+                        padding: `0 ${SPACE[1] + 2}px`,
+                        borderRadius: RADIUS.sm,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                        fontSize: TYPE.xs,
+                        // Selected: a tinted pill in the accent colour.
+                        backgroundColor: selected
+                          ? COLORS.accentLighter
+                          : "transparent",
+                        color: selected ? COLORS.accent : COLORS.textMuted,
+                        fontWeight: selected ? 600 : 400,
+                        fontStyle: entry.title.trim() ? "normal" : "italic",
+                        cursor: "pointer",
+                        userSelect: "none",
+                      }}
                     >
-                      {edgeGrip}
-                    </div>
-                  </div>
+                      {title}
+                    </span>
+                  </React.Fragment>
                 );
               })
             )}

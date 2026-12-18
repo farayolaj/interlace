@@ -11,13 +11,15 @@ import {
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useInteractiveMedia } from "../hooks/use-interactive-media";
 import { COLORS, RADIUS, SPACE, TYPE } from "../tokens";
+import { type AnchorStrings } from "./anchor";
 import { BlockingOverlay } from "./blocking-overlay";
 import { ContentErrorBoundary } from "./content-error-boundary";
 import { OverlayLayer } from "./overlay-layer";
 import { QualityControl, type QualityControlStrings } from "./quality-control";
 
 /** UI strings of the player (English defaults). */
-export type InteractiveVideoPlayerStrings = QualityControlStrings;
+export type InteractiveVideoPlayerStrings = QualityControlStrings &
+  AnchorStrings;
 
 export interface InteractiveVideoPlayerProps {
   adapter: VideoAdapter;
@@ -248,6 +250,12 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
           renderState={renderState}
           items={overlayItems}
           onAnchorClick={handleAnchorClick}
+          onAnchorDismiss={(id) => controller.dismissAnchor(id)}
+          adapter={adapter}
+          anchorStrings={strings}
+          openContentId={
+            activeItem?.hook.type === "non-blocking" ? overlayContentId : null
+          }
         >
           {/* Hidden while content covers the video. */}
           {showQualityControl && !activeItem && supportsQuality(adapter) && (
@@ -280,6 +288,12 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
             allowSkip={controller.wasPreviouslyCompleted(
               activeItem.content.getId(),
             )}
+            // Opened from an anchor: show it where the anchor was docked.
+            dock={
+              activeItem.hook.type === "non-blocking"
+                ? (activeItem.hook.dock ?? "bottom")
+                : undefined
+            }
           />
         )}
       </div>

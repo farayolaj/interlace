@@ -20,6 +20,7 @@ export interface SerializedHook {
     height: number;
   };
   revealBehavior?: "immediate" | "click"; // For non-blocking
+  dock?: "bottom" | "left" | "right"; // For non-blocking; absent means bottom
   allowSkip?: boolean; // For blocking; absent means false
 }
 

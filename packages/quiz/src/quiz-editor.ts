@@ -647,20 +647,6 @@ function createQuizEditorController(
     return `${questionKey}/${active?.options[optionIndex]?.id ?? `#${optionIndex}`}`;
   };
 
-  // --- Shuffle notice ---
-  const shuffleNotice = document.createElement("p");
-  shuffleNotice.className = "interlace-hint quiz-shuffle-notice";
-  shuffleNotice.setAttribute("role", "note");
-  shuffleNotice.textContent =
-    "Answer options are shuffled for each student. Type the correct answer as the first option.";
-  shuffleNotice.style.margin = "0";
-  shuffleNotice.style.padding = `${SPACE[2]}px ${SPACE[3]}px`;
-  shuffleNotice.style.borderRadius = `${RADIUS.sm}`;
-  shuffleNotice.style.backgroundColor = COLORS.accentLighter;
-  shuffleNotice.style.color = COLORS.text;
-  shuffleNotice.style.fontSize = `${TYPE.sm}px`;
-  root.appendChild(shuffleNotice);
-
   // --- Question tabs ---
   const questionsHeader = document.createElement("div");
   questionsHeader.id = `${uid}-questions-label`;
@@ -809,7 +795,8 @@ function createQuizEditorController(
   const optionsHint = document.createElement("p");
   optionsHint.id = `${uid}-options-hint`;
   optionsHint.className = "interlace-hint quiz-options-hint";
-  optionsHint.textContent = "The first option is the correct answer.";
+  optionsHint.textContent =
+    "Options are shuffled. Type correct answer as first option.";
   optionsHint.style.margin = "0";
   optionsHint.style.fontSize = `${TYPE.sm}px`;
   optionsHint.style.color = COLORS.textMuted;
@@ -1147,7 +1134,9 @@ export const QuizEditorType: ContentType<QuizData> = {
   getId: () => "quiz-editor",
   getVersion: () => 1,
   getDisplayName: () => "Quiz",
-  getDescription: () => "Multiple-choice questions that check understanding",
+  getDescription: () =>
+    "Pauses video for learner to answer a comprehension question.",
+  getDefaultTitle: () => "Spot Check",
 
   validate(data: QuizData): string[] {
     return getQuizAuthoringIssues(data);

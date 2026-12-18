@@ -93,7 +93,7 @@ describe("QuizEditor", () => {
     expect(badgesShown(container)).toEqual([true, false]);
   });
 
-  it("shows a notice that options are shuffled for students", () => {
+  it("says options are shuffled in the options hint", () => {
     const { container } = mountQuizEditor({
       data: {
         questions: [
@@ -109,9 +109,10 @@ describe("QuizEditor", () => {
         ],
       },
     });
-    const notice = container.querySelector(".quiz-shuffle-notice");
-    expect(notice).not.toBeNull();
-    expect(notice?.textContent).toContain("shuffled");
+    expect(container.querySelector(".quiz-shuffle-notice")).toBeNull();
+    expect(
+      container.querySelector(".quiz-options-hint")?.textContent,
+    ).toContain("Options are shuffled");
   });
 
   it("reports question edits through onChange with canonical emission", () => {

@@ -140,6 +140,9 @@ function deserializeHook(serialized: SerializedHook): Hook | null {
       end: serialized.end,
       placement: serialized.placement,
       revealBehavior: serialized.revealBehavior ?? "click",
+      ...(serialized.dock === "left" || serialized.dock === "right"
+        ? { dock: serialized.dock }
+        : {}),
     };
   }
 

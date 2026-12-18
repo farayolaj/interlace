@@ -1,135 +1,79 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Anchor } from "./anchor";
-import { COLORS } from "../tokens";
 
 afterEach(() => {
   cleanup();
 });
 
 describe("Anchor", () => {
-  it("renders with title and placement", () => {
-    const placement = { x: 50, y: 50, width: 20, height: 10 };
-    render(
-      <Anchor
-        id="test-content"
-        title="Click Here"
-        placement={placement}
-        onClick={vi.fn()}
-      />,
-    );
-
-    const button = screen.getByRole("button", { name: "Click Here" });
-    expect(button).toBeInTheDocument();
+  it("docks as a full-width bar at the bottom by default", () => {
+    render(<Anchor id="c1" title="Spot Check 1:04" onClick={vi.fn()} />);
+    const anchor = screen.getByTestId("interlace-anchor");
+    expect(anchor).toHaveAttribute("data-dock", "bottom");
+    expect(anchor.style.left).toBe("0px");
+    expect(anchor.style.right).toBe("0px");
+    expect(anchor.className).toContain("interlace-dock--bottom");
   });
 
-  it("calls onClick handler when clicked", () => {
+  it.each(["left", "right"] as const)(
+    "docked %s, it fills that half of the frame",
+    (dock) => {
+      render(<Anchor id="c1" title="Quiz" dock={dock} />);
+      const anchor = screen.getByTestId("interlace-anchor");
+      expect(anchor.style.width).toBe("50%");
+      expect(anchor.style[dock]).toBe("0px");
+      expect(anchor.style.top).toBe("0px");
+      expect(anchor.style.bottom).toBe("0px");
+    },
+  );
+
+  it("opens on a click anywhere on it", () => {
     const onClick = vi.fn();
-    const placement = { x: 50, y: 50, width: 20, height: 10 };
+    const onClose = vi.fn();
+    render(<Anchor id="c1" title="Quiz" onClick={onClick} onClose={onClose} />);
+    fireEvent.click(screen.getByRole("button", { name: "Quiz — Open" }));
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
+  it("closes from the × at its top-right corner without opening", () => {
+    const onClick = vi.fn();
+    const onClose = vi.fn();
+    render(<Anchor id="c1" title="Quiz" onClick={onClick} onClose={onClose} />);
+    const close = screen.getByRole("button", { name: "Close Quiz" });
+    expect(close.style.top).toBe("4px");
+    expect(close.style.right).toBe("4px");
+    fireEvent.click(close);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("shows the full title on hover when it is cut off", () => {
+    render(<Anchor id="c1" title="A very long interaction title" />);
+    expect(screen.getByText("A very long interaction title")).toHaveAttribute(
+      "title",
+      "A very long interaction title",
+    );
+  });
+
+  it("takes custom strings", () => {
     render(
       <Anchor
-        id="test-content"
-        title="Click"
-        placement={placement}
-        onClick={onClick}
+        id="c1"
+        title="Quiz"
+        strings={{ openLabel: "Ouvrir", closeLabel: "Fermer" }}
       />,
     );
-
-    const button = screen.getByRole("button", { name: "Click" });
-    fireEvent.click(button);
-
-    expect(onClick).toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Quiz — Ouvrir" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Fermer Quiz" })).toBeTruthy();
   });
 
-  it("applies opened styling when isOpened is true", () => {
-    const placement = { x: 50, y: 50, width: 20, height: 10 };
-
-    const { rerender } = render(
-      <Anchor
-        id="test-content"
-        title="Click"
-        placement={placement}
-        isOpened={false}
-      />,
-    );
-
-    let button = screen.getByRole("button");
-    // Closed: accent fill with a white border (visible on any frame).
-    expect(button.style.backgroundColor).toBe(COLORS.accent);
-    expect(button.style.border).toBe("2px solid rgb(255, 255, 255)");
-    expect(button).toHaveClass("interlace-anchor--pulse");
-
-    rerender(
-      <Anchor
-        id="test-content"
-        title="Click"
-        placement={placement}
-        isOpened={true}
-      />,
-    );
-
-    button = screen.getByRole("button");
-    // Opened: inverted to a white fill with accent text.
-    expect(button.style.backgroundColor).toBe(COLORS.surface);
-    expect(button.style.color).toBe(COLORS.accent);
-  });
-
-  it("ensures minimum 44px touch target", () => {
-    const placement = { x: 50, y: 50, width: 5, height: 5 };
-
-    render(
-      <Anchor
-        id="test-content"
-        title="Small"
-        placement={placement}
-        onClick={vi.fn()}
-      />,
-    );
-
-    const button = screen.getByRole("button", { name: "Small" });
-
-    expect(button).toHaveStyle("minHeight: 44px");
-  });
-
-  it("ignores the stored size: width is fixed between a min and a max", () => {
-    render(
-      <Anchor
-        id="sized"
-        title="Sized"
-        placement={{ x: 10, y: 20, width: 80, height: 60 }}
-      />,
-    );
-    const style =
-      screen.getByRole("button", { name: "Sized" }).getAttribute("style") ?? "";
-    expect(style).not.toContain("80%");
-    expect(style).not.toContain("60%");
-    expect(style).toContain("clamp(120px, 22%, 240px)");
-  });
-
-  it("clamps long titles to three lines", () => {
-    render(
-      <Anchor
-        id="long"
-        title="A long title"
-        placement={{ x: 0, y: 50, width: 1, height: 1 }}
-      />,
-    );
-    const text = screen.getByText("A long title");
-    expect(text).toHaveClass("interlace-anchor-text");
-  });
-
-  it("injects the shared styles on its own (hosts may compose their own player)", () => {
+  it("injects the shared stylesheet it relies on", () => {
     document.getElementById("interlace-styles")?.remove();
-    render(
-      <Anchor
-        id="c"
-        title="Click"
-        placement={{ x: 10, y: 10, width: 20, height: 20 }}
-      />,
-    );
+    render(<Anchor id="c1" title="Quiz" />);
     expect(document.getElementById("interlace-styles")?.textContent).toContain(
-      "interlace-anchor-pulse",
+      "interlace-dock-in-bottom",
     );
   });
 });

@@ -20,12 +20,13 @@ const READY: QuizData = {
 
 describe("QuizContentType metadata", () => {
   it.each([QuizContentType, QuizEditorType])(
-    "exposes a display name and description",
+    "exposes a display name, description and default title",
     (type) => {
       expect(type.getDisplayName?.()).toBe("Quiz");
       expect(type.getDescription?.()).toBe(
-        "Multiple-choice questions that check understanding",
+        "Pauses video for learner to answer a comprehension question.",
       );
+      expect(type.getDefaultTitle?.()).toBe("Spot Check");
     },
   );
 });

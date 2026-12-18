@@ -71,8 +71,9 @@ describe("InteractionsPanel", () => {
     expect(screen.getByTestId("interaction-late-time")).toHaveTextContent(
       "2:05",
     );
+    // Overlays show only their start: the anchor stays until dismissed.
     expect(screen.getByTestId("interaction-range-time")).toHaveTextContent(
-      "0:20–0:35",
+      /^0:20$/,
     );
     expect(screen.getByTestId("interaction-late-header")).toHaveTextContent(
       "Pauses video",
@@ -148,20 +149,15 @@ describe("InteractionsPanel", () => {
     );
   });
 
-  it("marks rows with issues as Needs attention", () => {
+  it("does not tag rows with issues", () => {
     renderPanel({
       entries: [
         { ...ENTRIES[0]!, issues: ["Add a title", "Choose a content type"] },
         ENTRIES[1]!,
       ],
     });
-    const badge = screen.getByTestId("interaction-late-attention");
-    expect(badge).toHaveTextContent("Needs attention");
-    expect(badge).toHaveAttribute(
-      "title",
-      "Add a title, Choose a content type",
-    );
-    expect(screen.queryByTestId("interaction-range-attention")).toBeNull();
+    expect(screen.queryByTestId("interaction-late-attention")).toBeNull();
+    expect(screen.queryByText("Needs attention")).toBeNull();
   });
 
   it("shows the save-blocked banner only after a blocked save with issues", () => {
@@ -170,9 +166,11 @@ describe("InteractionsPanel", () => {
     expect(screen.queryByTestId("interactions-panel-save-blocked")).toBeNull();
 
     rerender(<InteractionsPanel {...props} saveBlocked />);
-    expect(
-      screen.getByTestId("interactions-panel-save-blocked"),
-    ).toHaveTextContent("Needs attention");
+    const banner = screen.getByTestId("interactions-panel-save-blocked");
+    expect(banner).toHaveTextContent("Fix these before saving:");
+    expect(banner).toHaveTextContent("Late quiz: Add a title");
+    fireEvent.click(screen.getByTestId("interactions-panel-issue-late"));
+    expect(props.onToggle).toHaveBeenCalledWith("late");
 
     rerender(
       <InteractionsPanel {...props} entries={[ENTRIES[0]!]} saveBlocked />,

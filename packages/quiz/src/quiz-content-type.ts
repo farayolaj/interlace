@@ -15,7 +15,9 @@ export const QuizContentType: ContentType<QuizData> = {
   getId: () => "quiz-editor",
   getVersion: () => 1,
   getDisplayName: () => "Quiz",
-  getDescription: () => "Multiple-choice questions that check understanding",
+  getDescription: () =>
+    "Pauses video for learner to answer a comprehension question.",
+  getDefaultTitle: () => "Spot Check",
 
   validate(data: QuizData): string[] {
     return getQuizAuthoringIssues(data);

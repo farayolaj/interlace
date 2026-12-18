@@ -1,12 +1,17 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ContentInstance, type ContentRecord, type ContentState } from "@interlacejs/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ContentInstance,
+  type ContentRecord,
+  type ContentState,
+} from "@interlacejs/core";
 import { BlockingOverlay } from "./blocking-overlay";
 import type { ContentType } from "@interlacejs/core";
 
@@ -150,12 +155,7 @@ describe("BlockingOverlay", () => {
     };
     const content = new ContentInstance(record, contentType);
 
-    render(
-      <BlockingOverlay
-        content={content}
-        contentType={contentType}
-      />,
-    );
+    render(<BlockingOverlay content={content} contentType={contentType} />);
 
     expect(screen.getByText(/boom/)).toBeInTheDocument();
   });
@@ -209,7 +209,9 @@ describe("BlockingOverlay", () => {
     expect(screen.getByText("Completed")).toBeInTheDocument();
     expect(screen.getByText("Score: 100/100")).toBeInTheDocument();
     // The completion surface's only exit is Continue (not a dismiss).
-    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Continue" }),
+    ).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /close/i }),
     ).not.toBeInTheDocument();
@@ -290,5 +292,162 @@ describe("BlockingOverlay skip control", () => {
 
     expect(onSkip).toHaveBeenCalledOnce();
     expect(content.getState()).toBe("skipped");
+  });
+
+  it("fades Skip out once the content is completed", () => {
+    const { content, contentType } = withHook(true);
+    const { rerender } = render(
+      <BlockingOverlay content={content} contentType={contentType} />,
+    );
+    const skip = screen.getByTestId("blocking-overlay-skip");
+    expect(skip.style.opacity).toBe("1");
+
+    rerender(
+      <BlockingOverlay
+        content={content}
+        contentType={contentType}
+        completing
+        completingScore={1}
+      />,
+    );
+    expect(skip.style.opacity).toBe("0");
+    expect(skip.style.visibility).toBe("hidden");
+    expect(skip).toBeDisabled();
+    expect(skip).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("covers the page when it has no dock (blocking content)", () => {
+    const { content, contentType } = withHook(true);
+    render(<BlockingOverlay content={content} contentType={contentType} />);
+    expect(screen.getByTestId("blocking-overlay").style.position).toBe("fixed");
+  });
+
+  it("shows bottom-docked content as a card inside the player", () => {
+    const { content, contentType } = withHook(true);
+    render(
+      <BlockingOverlay
+        content={content}
+        contentType={contentType}
+        dock="bottom"
+      />,
+    );
+    const overlay = screen.getByTestId("blocking-overlay");
+    expect(overlay.style.position).toBe("absolute");
+    expect(overlay).toHaveAttribute("data-dock", "bottom");
+    const card = screen.getByTestId("blocking-overlay-card");
+    expect(card.style.maxHeight).toBe("calc(100% - 32px)");
+    expect(card.style.width).not.toBe("50%");
+  });
+
+  it.each(["left", "right"] as const)(
+    "shows %s-docked content in that half, beside the video",
+    (dock) => {
+      const { content, contentType } = withHook(true);
+      render(
+        <BlockingOverlay
+          content={content}
+          contentType={contentType}
+          dock={dock}
+        />,
+      );
+      const overlay = screen.getByTestId("blocking-overlay");
+      expect(overlay.style.position).toBe("absolute");
+      // The other half (the paused video) is not dimmed.
+      expect(overlay.style.backgroundColor).toBe("transparent");
+      const card = screen.getByTestId("blocking-overlay-card");
+      expect(card.style.width).toBe("50%");
+      expect(card.style[dock]).toBe("0px");
+      expect(card).toHaveClass(`interlace-dock--${dock}`);
+    },
+  );
+
+  it("uses a quiet Skip, not a red one", () => {
+    const { content, contentType } = withHook(true);
+    render(<BlockingOverlay content={content} contentType={contentType} />);
+    const skip = screen.getByTestId("blocking-overlay-skip");
+    expect(skip.style.backgroundColor).toBe("transparent");
+  });
+
+  describe("motion", () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.stubGlobal(
+        "matchMedia",
+        (query: string) =>
+          ({ matches: query.includes("no-preference") }) as MediaQueryList,
+      );
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    });
+
+    it("fades and lifts a bottom-docked card in", () => {
+      const { content, contentType } = withHook(true);
+      render(
+        <BlockingOverlay
+          content={content}
+          contentType={contentType}
+          dock="bottom"
+        />,
+      );
+      expect(screen.getByTestId("blocking-overlay")).toHaveClass(
+        "interlace-fade-in",
+      );
+      expect(screen.getByTestId("blocking-overlay-card")).toHaveClass(
+        "interlace-card-in",
+      );
+    });
+
+    it("plays the exit before Skip resumes the video", () => {
+      const onSkip = vi.fn();
+      const { content, contentType } = withHook(true);
+      render(
+        <BlockingOverlay
+          content={content}
+          contentType={contentType}
+          dock="left"
+          onSkip={onSkip}
+        />,
+      );
+      fireEvent.click(screen.getByTestId("blocking-overlay-skip"));
+      expect(onSkip).not.toHaveBeenCalled();
+      expect(screen.getByTestId("blocking-overlay-card")).toHaveClass(
+        "interlace-dock-out--left",
+      );
+      expect(screen.getByTestId("blocking-overlay").style.pointerEvents).toBe(
+        "none",
+      );
+      // A second click while leaving does nothing.
+      fireEvent.click(screen.getByTestId("blocking-overlay-skip"));
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(onSkip).toHaveBeenCalledTimes(1);
+    });
+
+    it("plays the exit before Continue", () => {
+      const onContinue = vi.fn();
+      const { content, contentType } = withHook(true);
+      render(
+        <BlockingOverlay
+          content={content}
+          contentType={contentType}
+          dock="bottom"
+          completing
+          completingScore={1}
+          onContinue={onContinue}
+        />,
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+      expect(onContinue).not.toHaveBeenCalled();
+      expect(screen.getByTestId("blocking-overlay-card")).toHaveClass(
+        "interlace-card-out",
+      );
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(onContinue).toHaveBeenCalledTimes(1);
+    });
   });
 });

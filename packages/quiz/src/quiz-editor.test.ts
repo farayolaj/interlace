@@ -147,7 +147,7 @@ describe("QuizEditorType", () => {
       "Options",
     );
     expect(query(container, ".quiz-options-hint").textContent).toBe(
-      "The first option is the correct answer.",
+      "Options are shuffled. Type correct answer as first option.",
     );
     const group = query(container, '[role="list"]');
     expect(group.getAttribute("aria-labelledby")).toBe(
@@ -155,11 +155,12 @@ describe("QuizEditorType", () => {
     );
   });
 
-  it("tells the lecturer that options are shuffled", () => {
+  it("says options are shuffled only in the options hint (no notice box)", () => {
     const { container } = mountEditor(CANONICAL);
-    const notice = query(container, ".quiz-shuffle-notice");
-    expect(notice.textContent).toContain("shuffled for each student");
-    expect(container.firstElementChild?.firstElementChild).toBe(notice);
+    expect(container.querySelector(".quiz-shuffle-notice")).toBeNull();
+    expect(query(container, ".quiz-options-hint").textContent).toContain(
+      "Options are shuffled",
+    );
   });
 
   it("keeps the badge level with its label despite host label margins", () => {

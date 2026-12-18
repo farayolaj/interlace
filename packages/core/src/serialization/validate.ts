@@ -190,6 +190,12 @@ function validateHookStructure(
         message: `Item at index ${itemIndex} has invalid revealBehavior: ${hook.revealBehavior}`,
       });
     }
+    if (hook.dock && !["bottom", "left", "right"].includes(hook.dock)) {
+      errors.push({
+        type: "INVALID_DOCK",
+        message: `Item at index ${itemIndex} has invalid dock: ${hook.dock}`,
+      });
+    }
   }
 
   return errors;
@@ -212,6 +218,7 @@ function serializeHookToHook(hook: SerializedHook): any {
       end: hook.end,
       placement: hook.placement,
       revealBehavior: hook.revealBehavior || "click",
+      ...(hook.dock ? { dock: hook.dock } : {}),
     };
   }
 }

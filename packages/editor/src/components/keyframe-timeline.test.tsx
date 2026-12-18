@@ -99,26 +99,6 @@ function keyframeEl(container: HTMLElement, id: string): HTMLElement {
   return el;
 }
 
-function rangeEl(container: HTMLElement, id: string): HTMLElement {
-  const el = container.querySelector(
-    `[data-testid="timeline-range"][data-content-id="${id}"]`,
-  ) as HTMLElement | null;
-  if (!el) throw new Error(`expected range ${id}`);
-  return el;
-}
-
-function rangeEdge(
-  container: HTMLElement,
-  id: string,
-  edge: "start" | "end",
-): HTMLElement {
-  const el = rangeEl(container, id).querySelector(
-    `[data-testid="timeline-range-${edge}"]`,
-  ) as HTMLElement | null;
-  if (!el) throw new Error(`expected range ${edge} edge for ${id}`);
-  return el;
-}
-
 /**
  * firePointer with extra MouseEvent init (shiftKey for snap bypass).
  */
@@ -231,11 +211,69 @@ describe("KeyframeTimeline", () => {
     expect(kf.getAttribute("aria-label")).toContain("Quiz");
   });
 
-  it("renders the non-blocking range spanning start → end", () => {
+  it("draws an overlay as a circle at its start, a pause as a diamond", () => {
     const { container } = renderTimeline();
-    const range = rangeEl(container, "r1");
-    expect(range.style.left).toBe("160px"); // 20 * 8
-    expect(range.style.width).toBe("80px"); // (30-20) * 8
+    const overlay = keyframeEl(container, "r1");
+    expect(overlay.style.left).toBe("144px"); // 20 * 8 - 16
+    expect(overlay).toHaveAttribute("data-hook-type", "non-blocking");
+    const circle = overlay.querySelector(
+      '[data-testid="timeline-keyframe-diamond"]',
+    ) as HTMLElement;
+    expect(circle.style.borderRadius).toBe("50%");
+    expect(circle.style.transform).toBe("none");
+    const diamond = keyframeEl(container, "b1").querySelector(
+      '[data-testid="timeline-keyframe-diamond"]',
+    ) as HTMLElement;
+    expect(diamond.style.transform).toBe("rotate(45deg)");
+    expect(
+      container.querySelector('[data-testid="timeline-range"]'),
+    ).toBeNull();
+  });
+
+  it("gives the selected interaction a distinct look", () => {
+    const { container } = renderTimeline({ selectedId: "b1" });
+    const selected = keyframeEl(container, "b1");
+    const other = keyframeEl(container, "r1");
+    expect(selected).toHaveAttribute("aria-pressed", "true");
+    expect(other).toHaveAttribute("aria-pressed", "false");
+    const markerOf = (el: HTMLElement) =>
+      el.querySelector(
+        '[data-testid="timeline-keyframe-diamond"]',
+      ) as HTMLElement;
+    expect(markerOf(selected).style.boxShadow).not.toBe("none");
+    expect(markerOf(other).style.boxShadow).toBe("none");
+    const labels = container.querySelectorAll<HTMLElement>(
+      '[data-testid="timeline-keyframe-label"]',
+    );
+    const labelOf = (id: string) =>
+      [...labels].find((l) => l.dataset.contentId === id)!;
+    expect(labelOf("b1").style.fontWeight).toBe("600");
+    expect(labelOf("b1").style.backgroundColor).not.toBe("transparent");
+    expect(labelOf("r1").style.fontWeight).toBe("400");
+    expect(labelOf("r1").style.backgroundColor).toBe("transparent");
+  });
+
+  it("truncates long labels with an ellipsis and shows the full title on hover", () => {
+    const entries: KeyframeTimelineEntry[] = [
+      {
+        id: "r1",
+        title: "See something remarkable in this part",
+        hookType: "non-blocking",
+        start: 20,
+        end: 30,
+      },
+    ];
+    const { container } = renderTimeline({ entries });
+    const label = container.querySelector(
+      '[data-testid="timeline-keyframe-label"]',
+    ) as HTMLElement;
+    expect(label.style.textOverflow).toBe("ellipsis");
+    expect(label.style.whiteSpace).toBe("nowrap");
+    expect(label.style.maxWidth).toBe("140px");
+    expect(label).toHaveAttribute(
+      "title",
+      "See something remarkable in this part",
+    );
   });
 
   it("clicking a keyframe selects its entry", () => {
@@ -276,7 +314,7 @@ describe("KeyframeTimeline", () => {
     expect(props.onUpdateEntry).toHaveBeenCalledWith("b1", { timestamp: 60 });
   });
 
-  it("dragging the range body moves both ends and preserves duration", () => {
+  it("dragging an overlay moves its start and keeps its stored span", () => {
     const props = renderTimeline();
     const body = keyframeEl(props.container as HTMLElement, "r1");
     firePointer(body, "pointerdown", 162, 24);
@@ -287,36 +325,6 @@ describe("KeyframeTimeline", () => {
       start: 25,
       end: 35,
     });
-  });
-
-  it("dragging the range start edge resizes the start only", () => {
-    const props = renderTimeline();
-    const edge = rangeEdge(props.container as HTMLElement, "r1", "start");
-    firePointer(edge, "pointerdown", 160, 24);
-    // +5s: start 20 → 25 (end stays 30).
-    firePointer(edge, "pointermove", 200, 24);
-    firePointer(edge, "pointerup", 200, 24);
-    expect(props.onUpdateEntry).toHaveBeenCalledWith("r1", { start: 25 });
-  });
-
-  it("dragging the range end edge resizes the end only", () => {
-    const props = renderTimeline();
-    const edge = rangeEdge(props.container as HTMLElement, "r1", "end");
-    firePointer(edge, "pointerdown", 240, 24);
-    // −5s: end 30 → 25 (start stays 20).
-    firePointer(edge, "pointermove", 200, 24);
-    firePointer(edge, "pointerup", 200, 24);
-    expect(props.onUpdateEntry).toHaveBeenCalledWith("r1", { end: 25 });
-  });
-
-  it("enforces the minimum range when the end edge is dragged past the start", () => {
-    const props = renderTimeline();
-    const edge = rangeEdge(props.container as HTMLElement, "r1", "end");
-    // End at 240px; drag far left (raw end 12.5 < start + 1).
-    firePointer(edge, "pointerdown", 240, 24);
-    firePointer(edge, "pointermove", 100, 24);
-    firePointer(edge, "pointerup", 100, 24);
-    expect(props.onUpdateEntry).toHaveBeenCalledWith("r1", { end: 21 });
   });
 
   it("clicking the ruler seeks (snapped)", () => {
@@ -504,24 +512,16 @@ describe("KeyframeTimeline", () => {
     expect(track.style.height).toBe("70px");
   });
 
-  it("a blocking keyframe overlapping a range stacks into a lane", () => {
-    // The packer is type-generic: a diamond whose extent overlaps a
-    // range bar claims the next lane, exactly as a range would.
+  it("a pause whose marker meets an overlay's label stacks into a lane", () => {
+    // The packer is type-generic: an overlay at 10s and its label take
+    // lane 0; a pause at 15s overlaps that extent → lane 1.
     const entries: KeyframeTimelineEntry[] = [
       { id: "b1", title: "Quiz", hookType: "blocking", timestamp: 15 },
       { id: "r1", title: "Poll", hookType: "non-blocking", start: 10, end: 30 },
     ];
     const { container } = renderTimeline({ entries });
-    const diamond = container.querySelector(
-      '[data-testid="timeline-keyframe"]',
-    ) as HTMLElement;
-    const range = container.querySelector(
-      '[data-testid="timeline-range"]',
-    ) as HTMLElement;
-    // The range ([10, 30]) takes lane 0; the diamond's extent (hit area
-    // + label, starting at 15 - 16/8 = 13s) overlaps it → lane 1.
-    expect(range.style.top).toBe("7px"); // 3 + 4px inset
-    expect(diamond.style.top).toBe("35px");
+    expect(keyframeEl(container, "r1").style.top).toBe("3px");
+    expect(keyframeEl(container, "b1").style.top).toBe("35px");
   });
 
   it("non-overlapping keyframes share a lane", () => {
@@ -749,12 +749,6 @@ describe("KeyframeTimeline", () => {
     expect(diamond.style.width).toBe("14px");
   });
 
-  it("range edges have 12px grab areas", () => {
-    const { container } = renderTimeline();
-    expect(rangeEdge(container, "r1", "start").style.width).toBe("12px");
-    expect(rangeEdge(container, "r1", "end").style.width).toBe("12px");
-  });
-
   it("near-coincident keyframes go to separate lanes so labels never overlap", () => {
     // 0.6s apart = 4.8px: diamonds alone would nearly coincide and the
     // labels would print over each other ("NewNew hookhook").
@@ -796,9 +790,8 @@ describe("KeyframeTimeline", () => {
     expect(label.textContent).toBe("Untitled interaction");
     const body = keyframeEl(container, "r1");
     expect(body.getAttribute("aria-label")).toBe(
-      "Untitled interaction — non-blocking from 0:30 to 0:40",
+      "Untitled interaction — non-blocking from 0:30",
     );
-    expect(body.textContent).toBe("Untitled interaction");
   });
 
   it("the untitled label is overridable through strings", () => {
@@ -842,12 +835,12 @@ describe("KeyframeTimeline", () => {
     expect(kf.getAttribute("aria-label")).toBe(
       "Quiz — blocking at 0:10, needs attention",
     );
-    const range = rangeEl(container, "r1");
+    const overlay = keyframeEl(container, "r1");
     expect(
-      range.querySelector('[data-testid="timeline-attention"]'),
+      overlay.querySelector('[data-testid="timeline-attention"]'),
     ).not.toBeNull();
-    expect(keyframeEl(container, "r1").getAttribute("aria-label")).toBe(
-      "Poll — non-blocking from 0:20 to 0:30, has no content",
+    expect(overlay.getAttribute("aria-label")).toBe(
+      "Poll — non-blocking from 0:20, has no content",
     );
     const fine = keyframeEl(container, "b2");
     expect(fine.querySelector('[data-testid="timeline-attention"]')).toBeNull();

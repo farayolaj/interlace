@@ -36,7 +36,19 @@ export interface NonBlockingHook {
   placement: Placement;
   /** Whether content shows immediately or an anchor is shown first */
   revealBehavior: "immediate" | "click";
+  /**
+   * Where the anchor docks on the video: a full-width bar along the
+   * bottom (the default), or a panel taking the left or right half.
+   * Docked anchors ignore `placement` and `end`: they appear at `start`
+   * and stay until the viewer closes or opens them.
+   */
+  dock?: AnchorDock;
 }
+
+/** Where a non-blocking hook's anchor docks on the video. */
+export type AnchorDock = "bottom" | "left" | "right";
+
+export const ANCHOR_DOCKS: readonly AnchorDock[] = ["bottom", "left", "right"];
 
 export type Hook = BlockingHook | NonBlockingHook;
 

@@ -31,7 +31,7 @@ export const ContentTypePicker: React.FC<ContentTypePickerProps> = ({
   options,
   selectedType,
   onSelect,
-  label = "Content type",
+  label = "Interaction type",
 }) => {
   useInterlaceStyles();
   const items: ContentTypeOption[] =

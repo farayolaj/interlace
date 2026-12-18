@@ -461,7 +461,7 @@ describe("useInteractiveMedia runtime end-to-end", () => {
     expect(eventPayload.aggregatedResult.denominator).toBe(1);
   });
 
-  it("keeps a non-blocking anchor visible across its whole window and swaps it for a completed tag", () => {
+  it("keeps a non-blocking anchor visible past its end until it is completed", () => {
     const { adapter } = makeManualClockAdapter();
     const registry = new ContentTypeRegistry();
     registry.register(QuizContentType);
@@ -518,7 +518,7 @@ describe("useInteractiveMedia runtime end-to-end", () => {
       ).visibleAnchorIds,
     ).toContain("anchor-1");
 
-    // The anchor stays visible through the whole window (mid and tail).
+    // The anchor stays visible through the window and past its end.
     adapter.currentTime = 5;
     tick(adapter);
     expect(
@@ -528,29 +528,28 @@ describe("useInteractiveMedia runtime end-to-end", () => {
         }
       ).visibleAnchorIds,
     ).toContain("anchor-1");
-    adapter.currentTime = 7.9;
+    adapter.currentTime = 12;
     tick(adapter);
     expect(
       (
-        result.current.controller?.getRenderState(7.9) as {
+        result.current.controller?.getRenderState(12) as {
           visibleAnchorIds: string[];
         }
       ).visibleAnchorIds,
     ).toContain("anchor-1");
 
-    // Taken in-window (the anchor click path opens the hook), then
-    // completed: the hook is indicated, and can no longer be taken — the
-    // anchor id leaves the visible set and only the completed tag remains.
+    // Taken (the anchor click path opens the hook), then completed: the
+    // anchor goes and leaves no tag.
     const item = result.current.items?.find((i) => i.getId() === "anchor-1");
     expect(item?.getState()).toBe("visible");
     act(() => void item?.open());
     act(() => void item?.complete(100));
-    const after = result.current.controller?.getRenderState(7.9) as {
+    const after = result.current.controller?.getRenderState(12) as {
       visibleAnchorIds: string[];
       completedTagIds: string[];
     };
     expect(after.visibleAnchorIds).not.toContain("anchor-1");
-    expect(after.completedTagIds).toContain("anchor-1");
+    expect(after.completedTagIds).not.toContain("anchor-1");
 
     // Replaying the window later never resurrects the anchor.
     adapter.currentTime = 2;
@@ -563,7 +562,6 @@ describe("useInteractiveMedia runtime end-to-end", () => {
       completedTagIds: string[];
     };
     expect(replay.visibleAnchorIds).not.toContain("anchor-1");
-    expect(replay.completedTagIds).toContain("anchor-1");
   });
 
   it("is done: completes the quiz and resumes playback through the full component", async () => {

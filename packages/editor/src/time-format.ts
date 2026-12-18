@@ -11,6 +11,17 @@ export function formatTime(seconds: number): string {
 }
 
 /**
+ * A video's length as m:ss, with the fraction dropped as the browser's own
+ * player controls do (a 136.4s video reads 2:16 in both). Read from the
+ * same video element, the label and the player never disagree. Float noise
+ * just under a whole second still counts as that second.
+ */
+export function formatDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds <= 0) return formatTime(0);
+  return formatTime(Math.floor(seconds + 0.001));
+}
+
+/**
  * Parses "m:ss", "h:mm:ss", "mm" (minutes only is NOT assumed: a bare
  * number is seconds, so "90" is 1:30). Returns null when unreadable.
  */

@@ -1,4 +1,8 @@
-export { Anchor } from "./components/anchor";
+export {
+  Anchor,
+  DEFAULT_ANCHOR_STRINGS,
+  DOCK_BOTTOM_OFFSET,
+} from "./components/anchor";
 export { BlockingOverlay } from "./components/blocking-overlay";
 export { CompletedTag } from "./components/completed-tag";
 export { ContentErrorBoundary } from "./components/content-error-boundary";
@@ -11,7 +15,7 @@ export {
 export { useInteractiveMedia } from "./hooks/use-interactive-media";
 export { PreloadScheduler } from "./utils/preload-scheduler";
 
-export type { AnchorProps } from "./components/anchor";
+export type { AnchorProps, AnchorStrings } from "./components/anchor";
 export type { BlockingOverlayProps } from "./components/blocking-overlay";
 export type { CompletedTagProps } from "./components/completed-tag";
 export type { ContentErrorBoundaryProps } from "./components/content-error-boundary";

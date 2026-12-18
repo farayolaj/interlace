@@ -33,6 +33,7 @@ export function serialize(
             end: hook.end,
             placement: hook.placement,
             revealBehavior: hook.revealBehavior,
+            ...(hook.dock && hook.dock !== "bottom" ? { dock: hook.dock } : {}),
           };
         }
         throw new Error("Unknown hook type");

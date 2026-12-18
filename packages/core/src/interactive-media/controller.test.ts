@@ -303,7 +303,7 @@ describe("InteractiveMediaController", () => {
     });
   });
 
-  it("skips content on play past it", () => {
+  it("keeps the anchor past its end time until it is dismissed", () => {
     const instance = createInstance({
       id: "c1",
       hook: {
@@ -319,8 +319,35 @@ describe("InteractiveMediaController", () => {
     controller.tick(15); // Encounter content
     expect(instance.getState()).toBe(ContentState.VISIBLE);
 
-    controller.tick(25); // Manually skip it
-    expect(instance.getState()).toBe(ContentState.SKIPPED);
+    controller.tick(25); // Past `end`: docked anchors ignore it
+    expect(instance.getState()).toBe(ContentState.VISIBLE);
+    expect(controller.getRenderState(25).visibleAnchorIds).toEqual(["c1"]);
+
+    controller.dismissAnchor("c1"); // Closed (or opened) by the viewer
+    controller.tick(26);
+    expect(controller.getRenderState(26).visibleAnchorIds).toEqual([]);
+  });
+
+  it("shows a dismissed anchor again once playback returns before its start", () => {
+    const instance = createInstance({
+      id: "c1",
+      hook: {
+        type: "non-blocking",
+        start: 10,
+        end: 20,
+        placement: { x: 50, y: 50, width: 20, height: 20 },
+        revealBehavior: "click",
+      },
+    });
+    const controller = new InteractiveMediaController([instance], 60);
+
+    controller.tick(15);
+    controller.dismissAnchor("c1");
+    expect(controller.getRenderState(15).visibleAnchorIds).toEqual([]);
+
+    controller.tick(5, false); // Rewind before its start
+    controller.tick(12);
+    expect(controller.getRenderState(12).visibleAnchorIds).toEqual(["c1"]);
   });
 
   it("marks active non-blocking content as skipped at video end", () => {
@@ -345,9 +372,11 @@ describe("InteractiveMediaController", () => {
     controller.tick(60); // Video ends
     expect(instance.getState()).toBe("skipped");
     expect(finishedEvents).toHaveLength(1);
+    // The anchor stays on the last frame until the viewer closes it.
+    expect(controller.getRenderState(60).visibleAnchorIds).toEqual(["c1"]);
   });
 
-  it("returns render state for visible anchors", () => {
+  it("shows one anchor at a time: a newer one replaces the older", () => {
     const instance1 = createInstance({
       id: "c1",
       hook: {
@@ -408,7 +437,7 @@ describe("InteractiveMediaController", () => {
     expect(inFrame.completedTagIds).not.toContain("c1");
   });
 
-  it("never anchors a completed non-blocking hook (tag only, no re-take)", () => {
+  it("never anchors or tags a completed non-blocking hook", () => {
     const instance = createInstance({
       id: "c1",
       hook: {
@@ -428,10 +457,10 @@ describe("InteractiveMediaController", () => {
 
     const inFrame = controller.getRenderState(15);
     expect(inFrame.visibleAnchorIds).not.toContain("c1");
-    expect(inFrame.completedTagIds).toContain("c1");
+    expect(inFrame.completedTagIds).not.toContain("c1");
   });
 
-  it("drops the anchor once a skipped hook is out of its window", () => {
+  it("drops the anchor before its start", () => {
     const instance = createInstance({
       id: "c1",
       hook: {
@@ -447,7 +476,7 @@ describe("InteractiveMediaController", () => {
     controller.tick(15); // Encounter -> VISIBLE
     instance.skip();
 
-    const outOfFrame = controller.getRenderState(25);
+    const outOfFrame = controller.getRenderState(5);
     expect(outOfFrame.visibleAnchorIds).not.toContain("c1");
     expect(outOfFrame.completedTagIds).not.toContain("c1");
   });

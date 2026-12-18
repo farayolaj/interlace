@@ -14,9 +14,9 @@ export interface InteractionsPanelStrings {
   renameLabel: string;
   /** Accessible label for the title input while renaming. */
   titleInputLabel: string;
-  /** Badge on a row that has problems. */
+  /** @deprecated Rows no longer carry a "needs attention" badge. */
   needsAttentionLabel: string;
-  /** Banner shown after a Save was blocked by problems. */
+  /** Lead-in of the banner listing what blocked a Save. */
   saveBlockedLabel: string;
   /** Short type label for blocking interactions. */
   blockingLabel: string;
@@ -32,8 +32,7 @@ export const DEFAULT_INTERACTIONS_PANEL_STRINGS: InteractionsPanelStrings = {
   renameLabel: "Rename {title}",
   titleInputLabel: "Interaction title",
   needsAttentionLabel: "Needs attention",
-  saveBlockedLabel:
-    "Fix the interactions marked “Needs attention” before saving.",
+  saveBlockedLabel: "Fix these before saving:",
   blockingLabel: "Pauses video",
   nonBlockingLabel: "Overlay",
 };
@@ -44,7 +43,7 @@ export interface InteractionsPanelEntry {
   hookType: "blocking" | "non-blocking";
   /** Pause time (blocking) or start time (non-blocking), in seconds. */
   time: number;
-  /** End time for non-blocking interactions, in seconds. */
+  /** @deprecated Overlays stay until dismissed; only their start is shown. */
   end?: number;
   /** Problems that block saving. */
   issues?: string[];
@@ -206,8 +205,8 @@ function EditableTitle({
  * Each row's heading shows the title (renamed in place with the pen
  * button), the time and the type; expanding a row shows its edit form.
  * One row is expanded at a time and it follows the timeline selection.
- * Rows with problems carry a "Needs attention" badge; after a blocked
- * Save a banner points at them.
+ * After a blocked Save, a banner lists each interaction's problems (its
+ * name opens it) and those rows get a warning border.
  */
 export const InteractionsPanel: React.FC<InteractionsPanelProps> = ({
   entries,
@@ -276,6 +275,33 @@ export const InteractionsPanel: React.FC<InteractionsPanelProps> = ({
           }}
         >
           {strings.saveBlockedLabel}
+          <ul style={{ margin: `${SPACE[1]}px 0 0`, paddingLeft: SPACE[4] }}>
+            {sorted
+              .filter((entry) => (entry.issues ?? []).length > 0)
+              .map((entry) => (
+                <li key={entry.id} style={{ fontWeight: 400 }}>
+                  <button
+                    type="button"
+                    className="interlace-focusable"
+                    data-testid={`interactions-panel-issue-${entry.id}`}
+                    onClick={() => onToggle(entry.id)}
+                    style={{
+                      padding: 0,
+                      border: "none",
+                      background: "none",
+                      color: "inherit",
+                      font: "inherit",
+                      fontWeight: 600,
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {entry.title.trim() || strings.untitledLabel}
+                  </button>
+                  : {(entry.issues ?? []).join(", ")}
+                </li>
+              ))}
+          </ul>
         </div>
       ) : null}
 
@@ -308,10 +334,7 @@ export const InteractionsPanel: React.FC<InteractionsPanelProps> = ({
             const issues = entry.issues ?? [];
             const bodyId = `interaction-${entry.id}-body`;
             const testIdPrefix = `interaction-${entry.id}`;
-            const timeText =
-              entry.hookType === "non-blocking" && entry.end !== undefined
-                ? `${formatTime(entry.time)}–${formatTime(entry.end)}`
-                : formatTime(entry.time);
+            const timeText = formatTime(entry.time);
             return (
               <li
                 key={entry.id}
@@ -377,15 +400,6 @@ export const InteractionsPanel: React.FC<InteractionsPanelProps> = ({
                       onChange={(title) => onTitleChange(entry.id, title)}
                     />
                   </span>
-                  {issues.length > 0 ? (
-                    <span
-                      className="interlace-badge interlace-badge--warning"
-                      title={issues.join(", ")}
-                      data-testid={`${testIdPrefix}-attention`}
-                    >
-                      {strings.needsAttentionLabel}
-                    </span>
-                  ) : null}
                   <span
                     style={{
                       flex: "none",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatTime, parseTime } from "./time-format";
+import { formatDuration, formatTime, parseTime } from "./time-format";
 
 describe("formatTime", () => {
   it("formats m:ss with zero-padded seconds", () => {
@@ -64,5 +64,16 @@ describe("parseTime", () => {
     for (const t of [0, 9, 61, 599, 3600, 3661]) {
       expect(parseTime(formatTime(t))).toBe(t);
     }
+  });
+});
+
+describe("formatDuration", () => {
+  it("drops the fraction of a video's length, like the player's controls", () => {
+    expect(formatDuration(136.4)).toBe("2:16");
+    expect(formatDuration(136.9)).toBe("2:16");
+    expect(formatDuration(136.9996)).toBe("2:17");
+    expect(formatDuration(136)).toBe("2:16");
+    expect(formatDuration(0)).toBe("0:00");
+    expect(formatDuration(Number.NaN)).toBe("0:00");
   });
 });

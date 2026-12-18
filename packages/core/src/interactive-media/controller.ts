@@ -62,6 +62,8 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
   private hasEnded: boolean = false;
   private videoEndsAt: number = 0;
   private previouslyCompleted: Set<string>;
+  /** Non-blocking items whose anchor the viewer closed, opened or that a newer anchor replaced. */
+  private dismissedAnchors = new Set<string>();
 
   constructor(
     items: ContentInstance[],
@@ -100,6 +102,14 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
 
     const previousTime = this.lastTickTime;
     this.lastTickTime = currentTime;
+
+    // Going back before an anchor's start lets it appear again.
+    for (const item of this.items) {
+      const hook = item.getHook();
+      if (isNonBlockingHook(hook) && currentTime < hook.start) {
+        this.dismissedAnchors.delete(item.getId());
+      }
+    }
 
     // A forward jump past unfinished blocking content (a seek, a scrub while
     // paused, or a dropped frame) must not skip it. Checked here rather than
@@ -142,6 +152,15 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
    */
   setPosition(timeInSeconds: number): void {
     this.lastTickTime = Math.max(0, Math.min(timeInSeconds, this.videoEndsAt));
+  }
+
+  /**
+   * Hide a non-blocking item's anchor: the viewer closed it, or opened it
+   * (players call this from the anchor's click). It appears again only if
+   * playback goes back before its start and reaches it afresh.
+   */
+  dismissAnchor(contentId: string): void {
+    this.dismissedAnchors.add(contentId);
   }
 
   /**
@@ -195,22 +214,19 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
             state.activeBlockingContentId = item.getId();
           }
         } else {
-          // VISIBLE and SKIPPED non-blocking items stay anchored for their
-          // whole in-frame window: a skipped hook (out-of-frame auto-skip
-          // from an earlier open) remains actionable inside its window and
-          // can be re-taken (the anchor-click open path accepts SKIPPED).
+          // Anchors stay from their start until the viewer closes or
+          // opens them (see dismissAnchor); a skipped item can be re-taken
+          // (the anchor-click open path accepts SKIPPED). Completed ones
+          // leave no tag: the anchor simply goes.
           if (
-            contentState === ContentState.VISIBLE ||
-            contentState === ContentState.SKIPPED
+            (contentState === ContentState.VISIBLE ||
+              contentState === ContentState.SKIPPED) &&
+            !this.dismissedAnchors.has(item.getId())
           ) {
             state.visibleAnchorIds.push(item.getId());
           }
           if (contentState === ContentState.OPEN) {
             state.openedContentIds.push(item.getId());
-          }
-
-          if (contentState === ContentState.COMPLETED) {
-            state.completedTagIds.push(item.getId());
           }
         }
       }
@@ -311,8 +327,18 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
             item.open();
             this.emit("requestPause", {});
           } else {
-            // PENDING, SKIPPED -> VISIBLE (and possibly OPEN if revealBehavior is immediate)
+            // A skipped anchor is already shown (render state includes
+            // SKIPPED); only a first encounter makes it visible.
+            if (state === ContentState.SKIPPED) continue;
+            // PENDING -> VISIBLE (and possibly OPEN if revealBehavior is immediate)
             item.visible();
+            // One anchor at a time: a newer one replaces the others.
+            for (const other of this.items) {
+              if (other !== item && isNonBlockingHook(other.getHook())) {
+                this.dismissedAnchors.add(other.getId());
+              }
+            }
+            this.dismissedAnchors.delete(item.getId());
             if (hook.revealBehavior === "immediate") {
               item.open();
             }
@@ -337,7 +363,8 @@ export class InteractiveMediaController extends EventEmitter<InteractiveMediaCon
     if (isBlockingHook(hook)) {
       return Math.abs(currentTime - hook.timestamp) < 0.016;
     } else {
-      return currentTime >= hook.start && currentTime < hook.end;
+      // Docked anchors ignore `end`: they stay until dismissed.
+      return currentTime >= hook.start;
     }
   }
 

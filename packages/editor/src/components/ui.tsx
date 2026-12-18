@@ -117,7 +117,8 @@ export function SectionHeading({
         margin: 0,
         fontFamily: level === 3 ? FONTS.display : FONTS.body,
         fontSize: level === 3 ? TYPE.md : TYPE.sm,
-        fontWeight: 600,
+        // Panel titles bold; subheadings semibold, like form labels.
+        fontWeight: level === 3 ? 700 : 600,
         color: COLORS.text,
         ...style,
       }}
