@@ -1,5 +1,13 @@
 # @interlacejs/hls-adapter
 
+## 0.3.3
+
+### Patch Changes
+
+- Updated dependencies [0c6cdd5]
+  - @interlacejs/core@0.6.0
+  - @interlacejs/native-adapter@0.0.9
+
 ## 0.3.2
 
 ### Patch Changes

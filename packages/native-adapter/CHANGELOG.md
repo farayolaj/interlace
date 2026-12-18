@@ -1,5 +1,12 @@
 # @interlace/native-adapter
 
+## 0.0.9
+
+### Patch Changes
+
+- Updated dependencies [0c6cdd5]
+  - @interlacejs/core@0.6.0
+
 ## 0.0.8
 
 ### Patch Changes
