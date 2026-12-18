@@ -319,13 +319,29 @@ export function PreviewModal({
             ) : null}
           </h3>
           <div style={{ display: "flex", gap: SPACE[2] }}>
-          {startAt !== undefined && startAt > 0 ? (
+            {startAt !== undefined && startAt > 0 ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setSession((prev) => ({ key: prev.key + 1, fromStart: true }))
+                }
+                data-testid="preview-modal-from-start"
+                className="interlace-btn"
+                style={{
+                  backgroundColor: "transparent",
+                  border: "1px solid rgba(255, 255, 255, 0.4)",
+                  color: COLORS.white,
+                }}
+              >
+                {strings.fromStartLabel}
+              </button>
+            ) : null}
             <button
+              ref={closeButtonRef}
               type="button"
-              onClick={() =>
-                setSession((prev) => ({ key: prev.key + 1, fromStart: true }))
-              }
-              data-testid="preview-modal-from-start"
+              onClick={onClose}
+              data-testid="preview-modal-close"
+              aria-label={strings.closeLabel}
               className="interlace-btn"
               style={{
                 backgroundColor: "transparent",
@@ -333,24 +349,8 @@ export function PreviewModal({
                 color: COLORS.white,
               }}
             >
-              {strings.fromStartLabel}
+              {strings.closeLabel}
             </button>
-          ) : null}
-          <button
-            ref={closeButtonRef}
-            type="button"
-            onClick={onClose}
-            data-testid="preview-modal-close"
-            aria-label={strings.closeLabel}
-            className="interlace-btn"
-            style={{
-              backgroundColor: "transparent",
-              border: "1px solid rgba(255, 255, 255, 0.4)",
-              color: COLORS.white,
-            }}
-          >
-            {strings.closeLabel}
-          </button>
           </div>
         </div>
         <div

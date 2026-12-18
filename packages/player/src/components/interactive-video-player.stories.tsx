@@ -93,7 +93,10 @@ class MockVideoAdapter implements VideoAdapter {
     };
   }
 
-  private emit(eventType: VideoAdapterEventType, event: VideoAdapterEvent): void {
+  private emit(
+    eventType: VideoAdapterEventType,
+    event: VideoAdapterEvent,
+  ): void {
     this.listeners.get(eventType)?.forEach((listener) => {
       listener(event);
     });
@@ -153,7 +156,10 @@ function createDocument(): SerializedInteractiveMediaDocument {
           version: 1,
           data: {
             question: "What does API stand for?",
-            choices: ["App Protocol Interface", "Application Programming Interface"],
+            choices: [
+              "App Protocol Interface",
+              "Application Programming Interface",
+            ],
             answer: 1,
           },
         },
@@ -211,7 +217,9 @@ const meta: Meta<typeof InteractiveVideoPlayer> = {
     document: createDocument(),
     onError: fn(),
   },
-  render: (args: InteractiveVideoPlayerProps) => <AutoPlayingPlayer {...args} />,
+  render: (args: InteractiveVideoPlayerProps) => (
+    <AutoPlayingPlayer {...args} />
+  ),
   decorators: [
     (Story) => (
       <div
@@ -227,8 +235,8 @@ const meta: Meta<typeof InteractiveVideoPlayer> = {
       >
         <Story />
       </div>
-     ),
-   ],
+    ),
+  ],
 };
 
 export default meta;

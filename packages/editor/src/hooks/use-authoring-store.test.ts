@@ -11,10 +11,7 @@ import type {
   ContentType,
   SerializedInteractiveMediaDocument,
 } from "@interlacejs/core";
-import {
-  LoadDocumentResult,
-  useAuthoringStore,
-} from "./use-authoring-store";
+import { LoadDocumentResult, useAuthoringStore } from "./use-authoring-store";
 
 /**
  * Builds a real `ContentInstance` (constructed from the exported class, so it
@@ -187,7 +184,9 @@ describe("useAuthoringStore", () => {
     });
 
     expect(result.current.state.items).toHaveLength(1);
-    expect(result.current.state.videoSrc).toBe("https://example.com/loaded.mp4");
+    expect(result.current.state.videoSrc).toBe(
+      "https://example.com/loaded.mp4",
+    );
     expect(result.current.state.videoDuration).toBe(90);
     expect(loadResult?.validationErrors).toEqual([]);
     expect(loadResult?.warnings).toEqual([]);

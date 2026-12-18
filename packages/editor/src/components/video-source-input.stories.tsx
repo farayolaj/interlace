@@ -9,8 +9,9 @@ const meta: Meta<typeof VideoSourceInput> = {
   component: VideoSourceInput,
   args: {
     onChange: fn(),
-    onUpload: fn(async (file: File) =>
-      `https://cdn.example.com/${encodeURIComponent(file.name)}`,
+    onUpload: fn(
+      async (file: File) =>
+        `https://cdn.example.com/${encodeURIComponent(file.name)}`,
     ),
   },
 };

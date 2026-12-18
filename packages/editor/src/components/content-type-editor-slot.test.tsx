@@ -60,11 +60,9 @@ describe("ContentTypeEditorSlot", () => {
   });
 
   it("calls updateEditor when data changes", () => {
-    const updateEditor = vi.fn(
-      (container: HTMLElement, data: unknown) => {
-        container.textContent = (data as { question: string }).question;
-      },
-    );
+    const updateEditor = vi.fn((container: HTMLElement, data: unknown) => {
+      container.textContent = (data as { question: string }).question;
+    });
     const registry = new ContentTypeRegistry();
     registry.register({
       getId: () => "quiz",

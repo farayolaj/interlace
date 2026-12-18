@@ -25,10 +25,8 @@ const meta: Meta<typeof PlacementEditor> = {
           position: "relative",
           width: 640,
           height: 360,
-          backgroundColor:
-            "linear-gradient(135deg, #1a2a3a 0%, #2a3a4a 100%)",
-          backgroundImage:
-            "linear-gradient(135deg, #1a2a3a 0%, #2a3a4a 100%)",
+          backgroundColor: "linear-gradient(135deg, #1a2a3a 0%, #2a3a4a 100%)",
+          backgroundImage: "linear-gradient(135deg, #1a2a3a 0%, #2a3a4a 100%)",
           borderRadius: 4,
           overflow: "hidden",
         }}
@@ -75,10 +73,7 @@ export function Interactive() {
   const [placement, setPlacement] = useState<Placement>(DEFAULT_PLACEMENT);
   return (
     <>
-      <PlacementEditor
-        placement={placement}
-        onPlacementChange={setPlacement}
-      />
+      <PlacementEditor placement={placement} onPlacementChange={setPlacement} />
       <pre
         style={{
           marginTop: 12,
