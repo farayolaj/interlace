@@ -54,6 +54,20 @@ function makeDocument(): SerializedInteractiveMediaDocument {
 }
 
 describe("PreviewModal", () => {
+  it("sets the title's own colour so host heading styles can't dim it", () => {
+    render(
+      <PreviewModal
+        isOpen
+        videoSrc={VIDEO_SRC}
+        document={makeDocument()}
+        contentTypeRegistry={makeRegistry()}
+        onClose={vi.fn()}
+      />,
+    );
+    const title = screen.getByRole("heading", { name: /Preview/ });
+    expect(title.style.color).not.toBe("");
+  });
+
   it("renders nothing when closed", () => {
     render(
       <PreviewModal

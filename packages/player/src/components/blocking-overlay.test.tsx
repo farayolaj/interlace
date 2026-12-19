@@ -450,4 +450,96 @@ describe("BlockingOverlay skip control", () => {
       expect(onContinue).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("auto-continue", () => {
+    beforeEach(() => vi.useFakeTimers());
+    afterEach(() => vi.useRealTimers());
+
+    it("counts down from 5 and continues by itself", () => {
+      const onContinue = vi.fn();
+      const { content, contentType } = withHook(true);
+      render(
+        <BlockingOverlay
+          content={content}
+          contentType={contentType}
+          completing
+          completingScore={1}
+          onContinue={onContinue}
+        />,
+      );
+      expect(screen.getByTestId("blocking-overlay-countdown").textContent).toBe(
+        "(5)",
+      );
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.getByTestId("blocking-overlay-countdown").textContent).toBe(
+        "(3)",
+      );
+      expect(onContinue).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(onContinue).toHaveBeenCalledTimes(1);
+    });
+
+    it("continues once when clicked during the countdown", () => {
+      const onContinue = vi.fn();
+      const { content, contentType } = withHook(true);
+      const { unmount } = render(
+        <BlockingOverlay
+          content={content}
+          contentType={contentType}
+          completing
+          onContinue={onContinue}
+        />,
+      );
+      fireEvent.click(screen.getByTestId("blocking-overlay-continue"));
+      expect(onContinue).toHaveBeenCalledTimes(1);
+      // The parent unmounts the overlay on Continue; no second call.
+      unmount();
+      act(() => {
+        vi.advanceTimersByTime(6000);
+      });
+      expect(onContinue).toHaveBeenCalledTimes(1);
+    });
+
+    it("can be turned off", () => {
+      const onContinue = vi.fn();
+      const { content, contentType } = withHook(true);
+      render(
+        <BlockingOverlay
+          content={content}
+          contentType={contentType}
+          completing
+          onContinue={onContinue}
+          autoContinueSeconds={0}
+        />,
+      );
+      expect(screen.queryByTestId("blocking-overlay-countdown")).toBeNull();
+      act(() => {
+        vi.advanceTimersByTime(10000);
+      });
+      expect(onContinue).not.toHaveBeenCalled();
+    });
+  });
+
+  it("uses the content type's Skip label and tells the content it may skip", () => {
+    const { content, contentType } = withHook(true);
+    const renderPlayback = vi.fn();
+    render(
+      <BlockingOverlay
+        content={content}
+        contentType={{
+          ...contentType,
+          renderPlayback,
+          getSkipLabel: () => "Skip quiz",
+        }}
+      />,
+    );
+    expect(screen.getByTestId("blocking-overlay-skip").textContent).toBe(
+      "Skip quiz",
+    );
+    expect(renderPlayback.mock.calls[0]![2]).toMatchObject({ allowSkip: true });
+  });
 });

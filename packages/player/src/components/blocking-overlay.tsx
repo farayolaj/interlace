@@ -59,6 +59,11 @@ export interface BlockingOverlayProps {
    * content). In a narrow player a side panel takes the full width.
    */
   dock?: AnchorDock;
+  /**
+   * Seconds the completion surface waits before continuing by itself
+   * (the Continue button counts down). 0 turns it off. Default 5.
+   */
+  autoContinueSeconds?: number;
 }
 
 /** Below this player width a side panel would be too narrow to read. */
@@ -89,6 +94,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
   onContinue,
   allowSkip = false,
   dock,
+  autoContinueSeconds = 5,
 }) => {
   // The side panel's slide-in lives in the shared stylesheet.
   useEffect(() => ensureInterlaceStyles(), []);
@@ -128,6 +134,11 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
   // tear the session down.
   const onContentCompleteRef = useRef(onContentComplete);
   onContentCompleteRef.current = onContentComplete;
+  const showSkip = allowSkip || canSkip(content.getHook());
+  // Read once at mount: changing it must not restart the content.
+  const showSkipRef = useRef(showSkip);
+  showSkipRef.current = showSkip;
+  const skipLabel = contentType?.getSkipLabel?.(content.getData()) ?? "Skip";
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -138,6 +149,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
         onComplete: (score) => {
           onContentCompleteRef.current?.(score);
         },
+        allowSkip: showSkipRef.current,
       });
     } catch (err) {
       const error = err instanceof Error ? err : new Error(String(err));
@@ -205,6 +217,28 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
       overlay.removeEventListener("keydown", handleKeyDown);
     };
   }, [completing]);
+
+  // Auto-continue: once completed, Continue counts down and fires itself.
+  const [remaining, setRemaining] = useState(autoContinueSeconds);
+  const onContinueRef = useRef(onContinue);
+  onContinueRef.current = onContinue;
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  useEffect(() => {
+    if (!completing || autoContinueSeconds <= 0) return;
+    setRemaining(autoContinueSeconds);
+    let left = autoContinueSeconds;
+    const timer = window.setInterval(() => {
+      left -= 1;
+      setRemaining(left);
+      if (left <= 0) {
+        window.clearInterval(timer);
+        leaveRef.current(() => onContinueRef.current?.());
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [completing, autoContinueSeconds]);
+  const counting = completing && autoContinueSeconds > 0;
 
   const completionSurface = (
     <div
@@ -276,7 +310,11 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
       <button
         type="button"
         onClick={() => leave(() => onContinue?.())}
+        data-testid="blocking-overlay-continue"
+        aria-label="Continue"
         style={{
+          position: "relative",
+          overflow: "hidden",
           marginTop: `${SPACE[3]}px`,
           padding: `${SPACE[2]}px ${SPACE[5]}px`,
           backgroundColor: COLORS.accent,
@@ -290,8 +328,52 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
           opacity: revealed ? 1 : 0,
         }}
       >
+        {counting && (
+          // Drains over the countdown (still under reduced motion: the
+          // number keeps counting).
+          <span
+            aria-hidden="true"
+            className="interlace-countdown"
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 3,
+              backgroundColor: "rgba(255,255,255,0.55)",
+              transformOrigin: "left",
+              animationDuration: `${autoContinueSeconds}s`,
+            }}
+          />
+        )}
         Continue
+        {counting && (
+          <span
+            data-testid="blocking-overlay-countdown"
+            aria-hidden="true"
+            style={{
+              marginLeft: SPACE[1],
+              fontVariantNumeric: "tabular-nums",
+              opacity: 0.85,
+            }}
+          >
+            ({Math.max(remaining, 0)})
+          </span>
+        )}
       </button>
+      {counting && (
+        <span
+          style={{
+            position: "absolute",
+            width: 1,
+            height: 1,
+            overflow: "hidden",
+            clip: "rect(0 0 0 0)",
+          }}
+        >
+          Continuing automatically in {autoContinueSeconds} seconds
+        </span>
+      )}
     </div>
   );
 
@@ -409,7 +491,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
           >
             {content.getTitle()}
           </h2>
-          {(allowSkip || canSkip(content.getHook())) && (
+          {showSkip && (
             <button
               type="button"
               data-testid="blocking-overlay-skip"
@@ -441,7 +523,7 @@ export const BlockingOverlay: React.FC<BlockingOverlayProps> = ({
                   : "background-color 150ms ease, opacity 200ms ease",
               }}
             >
-              Skip
+              {skipLabel}
             </button>
           )}
         </div>

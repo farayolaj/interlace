@@ -105,7 +105,10 @@ export const Anchor = React.forwardRef<HTMLButtonElement, AnchorProps>(
     return (
       <div
         className={`interlace-dock interlace-dock--${dock}${
-          leaving ? ` interlace-dock-out--${dock}` : ""
+          leaving
+            ? ` interlace-dock-out--${dock}`
+            : // Slides in, then pulses twice to draw the eye.
+              " interlace-anchor--pulse"
         }`}
         data-content-id={id}
         data-dock={dock}

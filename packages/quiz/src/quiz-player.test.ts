@@ -137,7 +137,11 @@ describe("renderQuizPlayback", () => {
     const { indicator, question, options } = renderIntoContainer();
     expect(indicator?.textContent).toBe("Question 1 of 1");
     expect(question?.textContent).toBe("What is 2 + 2?");
-    expect(options.map((option) => option.textContent)).toEqual(["3", "4", "5"]);
+    expect(options.map((option) => option.textContent)).toEqual([
+      "3",
+      "4",
+      "5",
+    ]);
     expect(options.every((option) => !option.disabled)).toBe(true);
   });
 
@@ -158,9 +162,7 @@ describe("renderQuizPlayback", () => {
     expect(firstThumb).not.toBeNull();
     expect(firstThumb?.getAttribute("src")).toBe("a.png");
     expect(firstThumb?.getAttribute("alt")).toBe("Alpha art");
-    expect(
-      options[1]?.querySelector(".quiz-playback-option-media"),
-    ).toBeNull();
+    expect(options[1]?.querySelector(".quiz-playback-option-media")).toBeNull();
   });
 
   it("shows 'Question 1 of 2' and renders only the first question's options", () => {
@@ -268,7 +270,9 @@ describe("renderQuizPlayback", () => {
           id: "q-1",
           text: "First",
           media: { src: "q1.png", alt: "First art" },
-          options: [{ id: "a", text: "A", media: { src: "a.png", alt: "A art" } }],
+          options: [
+            { id: "a", text: "A", media: { src: "a.png", alt: "A art" } },
+          ],
           correctOptionId: "a",
         },
         {
@@ -455,5 +459,68 @@ describe("renderQuizPlayback", () => {
       secondOptions[0]!.classList.contains("quiz-playback-option-correct"),
     ).toBe(true);
     expect(secondOptions.every((option) => option.disabled)).toBe(true);
+  });
+});
+describe("skip question", () => {
+  function mount(data: QuizData, allowSkip: boolean) {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const onComplete = vi.fn();
+    renderQuizPlayback(container, data, { onComplete, allowSkip });
+    const skip = () =>
+      container.querySelector(
+        ".quiz-playback-skip-question",
+      ) as HTMLButtonElement | null;
+    const indicator = () =>
+      container.querySelector(".quiz-playback-indicator")!.textContent;
+    return { container, onComplete, skip, indicator };
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("is offered only with several questions and when skipping is allowed", () => {
+    expect(mount(MULTI_DATA, true).skip()).not.toBeNull();
+    document.body.innerHTML = "";
+    expect(mount(MULTI_DATA, false).skip()).toBeNull();
+    document.body.innerHTML = "";
+    expect(mount(SINGLE_DATA, true).skip()).toBeNull();
+  });
+
+  it("moves on without answering; the skipped question scores nothing", () => {
+    const { skip, indicator, onComplete } = mount(MULTI_DATA, true);
+    skip()!.click();
+    expect(indicator()).toBe("Question 2 of 2");
+    const right = currentOptions().find((o) =>
+      o.textContent?.includes("Correct two"),
+    )!;
+    right.click();
+    (
+      document.querySelector(".quiz-playback-next") as HTMLButtonElement
+    ).click();
+    expect(onComplete).toHaveBeenCalledWith(1);
+  });
+
+  it("finishes the quiz when the last question is skipped", () => {
+    const { skip, onComplete } = mount(MULTI_DATA, true);
+    skip()!.click();
+    skip()!.click();
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    expect(onComplete).toHaveBeenCalledWith(0);
+  });
+
+  it("hides once the question is answered (Next takes over)", () => {
+    const { skip } = mount(MULTI_DATA, true);
+    expect(skip()!.style.visibility).toBe("visible");
+    currentOptions()[0]!.click();
+    expect(skip()!.style.visibility).toBe("hidden");
+  });
+});
+
+describe("QuizContentType.getSkipLabel", () => {
+  it("says Skip quiz when there are several questions", () => {
+    expect(QuizContentType.getSkipLabel(MULTI_DATA)).toBe("Skip quiz");
+    expect(QuizContentType.getSkipLabel(SINGLE_DATA)).toBe("Skip");
   });
 });

@@ -47,10 +47,16 @@ export const QuizContentType: ContentType<QuizData> = {
     QuizEditorType.updateEditor?.(container, data, onChange);
   },
 
+  getSkipLabel(data: QuizData): string {
+    // With several questions, Skip in the header skips the whole quiz;
+    // "Skip question" in the footer skips one.
+    return data.questions.length > 1 ? "Skip quiz" : "Skip";
+  },
+
   renderPlayback(
     container: HTMLElement,
     data: QuizData,
-    callbacks: { onComplete(score?: number): void },
+    callbacks: { onComplete(score?: number): void; allowSkip?: boolean },
   ): void {
     renderQuizPlayback(container, data, callbacks);
   },

@@ -76,4 +76,15 @@ describe("Anchor", () => {
       "interlace-dock-in-bottom",
     );
   });
+
+  it("pulses after sliding in, and not while leaving", () => {
+    const { rerender } = render(<Anchor id="a" title="T" />);
+    expect(screen.getByTestId("interlace-anchor")).toHaveClass(
+      "interlace-anchor--pulse",
+    );
+    rerender(<Anchor id="a" title="T" leaving />);
+    expect(screen.getByTestId("interlace-anchor-leaving")).not.toHaveClass(
+      "interlace-anchor--pulse",
+    );
+  });
 });

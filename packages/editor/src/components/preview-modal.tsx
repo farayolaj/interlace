@@ -297,7 +297,8 @@ export function PreviewModal({
               margin: 0,
               fontFamily: FONTS.display,
               fontSize: TYPE.md,
-              fontWeight: 600,
+              fontWeight: 700,
+              color: COLORS.white,
             }}
           >
             {strings.title}

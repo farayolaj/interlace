@@ -8,6 +8,7 @@ import {
 } from "@interlacejs/core";
 import type { Meta, StoryObj } from "@storybook/react";
 import { fn } from "@storybook/test";
+import { QuizContentType as RealQuizContentType } from "../content-types/quiz";
 import { useEffect } from "react";
 import {
   InteractiveVideoPlayer,
@@ -243,3 +244,59 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
+
+/**
+ * The real quiz in a blocking checkpoint that allows skipping: the header
+ * reads "Skip quiz" and each question offers "Skip question".
+ */
+export const SkippableQuiz: Story = {
+  args: {
+    adapter: new MockVideoAdapter(),
+    registry: (() => {
+      const registry = new ContentTypeRegistry();
+      registry.register(RealQuizContentType);
+      return registry;
+    })(),
+    document: {
+      video: { src: "https://example.com/training.mp4", duration: 120 },
+      items: [
+        {
+          id: "item-quiz",
+          title: "Quiz 1",
+          hook: {
+            type: "blocking",
+            timestamp: 1,
+            allowSkip: true,
+            placement: { x: 15, y: 12, width: 30, height: 24 },
+          },
+          content: {
+            contentTypeId: RealQuizContentType.getId(),
+            version: RealQuizContentType.getVersion(),
+            data: {
+              questions: [
+                {
+                  id: "q1",
+                  text: "Question one",
+                  options: [
+                    { id: "a", text: "Option 1" },
+                    { id: "b", text: "Option 2" },
+                  ],
+                  correctOptionId: "a",
+                },
+                {
+                  id: "q2",
+                  text: "Question two",
+                  options: [
+                    { id: "c", text: "Option A" },
+                    { id: "d", text: "Option B" },
+                  ],
+                  correctOptionId: "c",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  },
+};

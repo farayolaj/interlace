@@ -124,6 +124,9 @@ export const INTERLACE_STYLESHEET = `
 @keyframes interlace-dock-in-left{from{transform:translateX(-100%);opacity:0}to{transform:none;opacity:1}}
 @keyframes interlace-dock-in-right{from{transform:translateX(100%);opacity:0}to{transform:none;opacity:1}}
 @media (prefers-reduced-motion:no-preference){:where(.interlace-dock--bottom){animation:interlace-dock-in-bottom 320ms cubic-bezier(.2,.8,.2,1)}:where(.interlace-dock--left){animation:interlace-dock-in-left 320ms cubic-bezier(.2,.8,.2,1)}:where(.interlace-dock--right){animation:interlace-dock-in-right 320ms cubic-bezier(.2,.8,.2,1)}}
+@media (prefers-reduced-motion:no-preference){:where(.interlace-dock--bottom.interlace-anchor--pulse){animation:interlace-dock-in-bottom 320ms cubic-bezier(.2,.8,.2,1),interlace-anchor-pulse 1.4s ease-out 320ms 2}:where(.interlace-dock--left.interlace-anchor--pulse){animation:interlace-dock-in-left 320ms cubic-bezier(.2,.8,.2,1),interlace-anchor-pulse 1.4s ease-out 320ms 2}:where(.interlace-dock--right.interlace-anchor--pulse){animation:interlace-dock-in-right 320ms cubic-bezier(.2,.8,.2,1),interlace-anchor-pulse 1.4s ease-out 320ms 2}}
+@keyframes interlace-countdown{from{transform:scaleX(1)}to{transform:scaleX(0)}}
+@media (prefers-reduced-motion:no-preference){:where(.interlace-countdown){animation:interlace-countdown linear forwards}}
 @keyframes interlace-dock-out-bottom{to{transform:translateY(100%);opacity:0}}
 @keyframes interlace-dock-out-left{to{transform:translateX(-100%);opacity:0}}
 @keyframes interlace-dock-out-right{to{transform:translateX(100%);opacity:0}}

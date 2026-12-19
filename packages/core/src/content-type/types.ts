@@ -11,6 +11,11 @@ export interface ContentTypePreloadDescriptor {
 
 export interface PlaybackCallbacks {
   onComplete(score?: number): void;
+  /**
+   * The viewer may skip this content. Content with parts (e.g. a quiz's
+   * questions) can then offer skipping a single part as well.
+   */
+  allowSkip?: boolean;
 }
 
 export interface ContentType<TData = unknown> {
@@ -35,6 +40,13 @@ export interface ContentType<TData = unknown> {
    * back to the display name.
    */
   getDefaultTitle?(): string;
+
+  /**
+   * Label for the player's Skip button for this data, e.g. "Skip quiz"
+   * when the content also lets viewers skip a single question. Defaults
+   * to "Skip".
+   */
+  getSkipLabel?(data: TData): string;
 
   /**
    * Checks authored data before it is saved. Returns author-facing

@@ -3,6 +3,11 @@ import { COLORS, FONTS, RADIUS, SPACE, TYPE } from "./tokens";
 
 export interface QuizPlaybackCallbacks {
   onComplete(score?: number): void;
+  /**
+   * The viewer may skip the quiz. With several questions the footer then
+   * offers "Skip question": the question stays unanswered (no point).
+   */
+  allowSkip?: boolean;
 }
 
 interface QuizPlaybackSession {
@@ -180,12 +185,37 @@ export function renderQuizPlayback(
   prevButton.style.fontSize = `${TYPE.base}px`;
   prevButton.style.fontWeight = "600";
   prevButton.style.transition = "background-color 150ms ease";
+  // Previous sits at the start; Skip question and Next stay together.
+  prevButton.style.marginRight = "auto";
   prevButton.addEventListener("click", () => {
     if (currentIndex > 0) {
       renderQuestion(currentIndex - 1);
     }
   });
   navFooter.appendChild(prevButton);
+
+  // Skip one question (only with several questions, when skipping is
+  // allowed): a quiet text button just before Next, the other way on.
+  const skipQuestionButton = document.createElement("button");
+  skipQuestionButton.type = "button";
+  skipQuestionButton.className = "quiz-playback-skip-question";
+  skipQuestionButton.textContent = "Skip question";
+  skipQuestionButton.style.padding = `${SPACE[2]}px ${SPACE[2]}px`;
+  skipQuestionButton.style.background = "none";
+  skipQuestionButton.style.border = "none";
+  skipQuestionButton.style.color = COLORS.textMuted;
+  skipQuestionButton.style.cursor = "pointer";
+  skipQuestionButton.style.fontSize = `${TYPE.sm}px`;
+  skipQuestionButton.style.fontWeight = "600";
+  skipQuestionButton.style.textDecoration = "underline";
+  skipQuestionButton.style.textUnderlineOffset = "3px";
+  skipQuestionButton.addEventListener("click", () => {
+    if (completed || answers[currentIndex] !== null) return;
+    advance();
+  });
+  if (callbacks.allowSkip && total > 1) {
+    navFooter.appendChild(skipQuestionButton);
+  }
 
   const nextButton = document.createElement("button");
   nextButton.type = "button";
@@ -202,7 +232,9 @@ export function renderQuizPlayback(
   nextButton.style.fontWeight = "600";
   nextButton.style.transition =
     "background-color 150ms ease, opacity 150ms ease";
-  nextButton.addEventListener("click", () => {
+  // Next question, or on the last one, score the quiz (unanswered
+  // questions earn nothing) and report it once.
+  const advance = (): void => {
     if (completed) return;
     if (currentIndex < total - 1) {
       renderQuestion(currentIndex + 1);
@@ -222,7 +254,8 @@ export function renderQuizPlayback(
       nextButton.style.opacity = "0.55";
       callbacks.onComplete(correctCount);
     }
-  });
+  };
+  nextButton.addEventListener("click", advance);
   navFooter.appendChild(nextButton);
 
   container.appendChild(root);
@@ -235,6 +268,10 @@ export function renderQuizPlayback(
     const answered = answers[index] !== null;
     nextButton.disabled = completed || !answered;
     nextButton.style.opacity = nextButton.disabled ? "0.55" : "1";
+    // Answered questions move on with Next; keep the slot so Previous
+    // and Next don't shift.
+    skipQuestionButton.style.visibility =
+      completed || answered ? "hidden" : "visible";
   };
 
   const createOptionButton = (
